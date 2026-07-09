@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PosterBanao</string>
+    <string name="title_activity_main">PosterBanao</string>
+    <string name="package_name">com.posterbanao.app</string>
+    <string name="custom_url_scheme">com.posterbanao.app</string>
+</resources>

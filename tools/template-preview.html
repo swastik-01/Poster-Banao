@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1080, initial-scale=1">
+  <title>Template Asset Generator</title>
+  <style>
+    html,
+    body {
+      width: 1080px;
+      height: 1080px;
+      margin: 0;
+      overflow: hidden;
+      background: #111;
+    }
+
+    canvas {
+      display: block;
+      width: 1080px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="templateCanvas" width="1080" height="1080"></canvas>
+  <script>
+    const canvas = document.getElementById('templateCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    const id = new URLSearchParams(window.location.search).get('id') || 'good_morning_01';
+
+    function gradientBackground(stops, angle = 'diag') {
+      let gradient;
+      if (angle === 'vertical') {
+        gradient = ctx.createLinearGradient(0, 0, 0, H);
+      } else if (angle === 'horizontal') {
+        gradient = ctx.createLinearGradient(0, 0, W, 0);
+      } else {
+        gradient = ctx.createLinearGradient(0, 0, W, H);
+      }
+      stops.forEach(([offset, color]) => gradient.addColorStop(offset, color));
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    function radialGlow(x, y, r, color) {
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gradient.addColorStop(0, color);
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    function roundedRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function drawHeadline(title, subtitle, y, titleColor = '#fff', accent = '#ffd166') {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.36)';
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 5;
+      ctx.font = '800 86px Arial, sans-serif';
+      fitText(title, W / 2, y, W * 0.82, titleColor);
+      ctx.shadowBlur = 12;
+      ctx.font = '600 34px Arial, sans-serif';
+      fitText(subtitle, W / 2, y + 94, W * 0.78, accent);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.32, y + 150);
+      ctx.lineTo(W * 0.68, y + 150);
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.translate(W / 2, y + 150);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-8, -8, 16, 16);
+      ctx.restore();
+    }
+
+    function fitText(text, x, y, maxWidth, color) {
+      let font = ctx.font;
+      let size = Number(font.match(/(\d+)px/)[1]);
+      while (ctx.measureText(text).width > maxWidth && size > 26) {
+        size -= 2;
+        ctx.font = font.replace(/\d+px/, `${size}px`);
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
+      ctx.font = font;
+    }
+
+    function drawReservedFooter(tint = 'rgba(0,0,0,0.18)') {
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, H * 0.78, W, H * 0.22);
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(42, H * 0.78 + 2);
+      ctx.lineTo(W - 42, H * 0.78 + 2);
+      ctx.stroke();
+    }
+
+    function drawBirds() {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(62,50,38,0.58)';
+      ctx.lineWidth = 5;
+      [[235,245,34],[302,206,25],[800,250,28]].forEach(([x, y, s]) => {
+        ctx.beginPath();
+        ctx.moveTo(x - s, y);
+        ctx.quadraticCurveTo(x - s / 2, y - s / 2, x, y);
+        ctx.quadraticCurveTo(x + s / 2, y - s / 2, x + s, y);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    function drawFlower(x, y, scale, petal, center = '#ffd166') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      for (let i = 0; i < 12; i += 1) {
+        ctx.rotate(Math.PI / 6);
+        ctx.beginPath();
+        ctx.ellipse(0, -42, 16, 42, 0, 0, Math.PI * 2);
+        ctx.fillStyle = petal;
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fillStyle = center;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCup(x, y, scale) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(0, 88, 170, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff4df';
+      roundedRect(-96, -22, 192, 126, 28);
+      ctx.fill();
+      ctx.strokeStyle = '#a45a2a';
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.arc(100, 40, 44, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      ctx.fillStyle = '#c46b35';
+      ctx.beginPath();
+      ctx.ellipse(0, -22, 100, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 7;
+      [-52, 0, 52].forEach((sx, i) => {
+        ctx.beginPath();
+        ctx.moveTo(sx, -70);
+        ctx.bezierCurveTo(sx - 18, -104, sx + 24, -122, sx + (i - 1) * 10, -158);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    function drawDandiya(x, y, angle, colorA, colorB) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = colorA;
+      ctx.lineWidth = 26;
+      ctx.beginPath();
+      ctx.moveTo(-180, 0);
+      ctx.lineTo(180, 0);
+      ctx.stroke();
+      for (let i = -150; i <= 150; i += 60) {
+        ctx.strokeStyle = colorB;
+        ctx.lineWidth = 28;
+        ctx.beginPath();
+        ctx.moveTo(i - 14, 0);
+        ctx.lineTo(i + 14, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawRakhi(x, y, scale) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = '#d4145a';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(-360, 0);
+      ctx.bezierCurveTo(-210, -60, -126, 58, 0, 0);
+      ctx.bezierCurveTo(126, -58, 210, 60, 360, 0);
+      ctx.stroke();
+      for (let i = 0; i < 24; i += 1) {
+        ctx.rotate(Math.PI / 12);
+        ctx.fillStyle = i % 2 ? '#ff8a00' : '#ffcf33';
+        ctx.beginPath();
+        ctx.moveTo(0, -145);
+        ctx.lineTo(24, -72);
+        ctx.lineTo(0, -40);
+        ctx.lineTo(-24, -72);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 90, 0, Math.PI * 2);
+      ctx.fillStyle = '#d4145a';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 58, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff2b2';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.fillStyle = '#e91e63';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function goodMorningSunrise() {
+      gradientBackground([[0, '#ff7a3d'], [0.45, '#ffcf68'], [0.78, '#d8f6f0'], [1, '#f9fff6']], 'vertical');
+      radialGlow(540, 360, 330, 'rgba(255,246,178,0.85)');
+      ctx.fillStyle = '#ffe17a';
+      ctx.beginPath();
+      ctx.arc(540, 382, 142, 0, Math.PI * 2);
+      ctx.fill();
+      drawBirds();
+
+      ctx.fillStyle = 'rgba(84,138,111,0.62)';
+      ctx.beginPath();
+      ctx.moveTo(0, 650);
+      ctx.quadraticCurveTo(210, 470, 430, 622);
+      ctx.quadraticCurveTo(620, 430, 900, 635);
+      ctx.quadraticCurveTo(1005, 578, 1080, 620);
+      ctx.lineTo(1080, 842);
+      ctx.lineTo(0, 842);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(64,112,84,0.78)';
+      ctx.beginPath();
+      ctx.moveTo(0, 710);
+      ctx.quadraticCurveTo(240, 570, 520, 718);
+      ctx.quadraticCurveTo(810, 560, 1080, 700);
+      ctx.lineTo(1080, 842);
+      ctx.lineTo(0, 842);
+      ctx.closePath();
+      ctx.fill();
+
+      drawFlower(145, 710, 0.85, '#ff5e8a');
+      drawFlower(900, 682, 0.75, '#ffffff', '#ffb800');
+      drawFlower(800, 744, 0.58, '#ff7a3d');
+      drawHeadline('Good Morning', 'Have a Beautiful Day!', 210, '#4b2b17', '#6b7f2a');
+      drawReservedFooter('rgba(82,54,20,0.17)');
+    }
+
+    function goodMorningChai() {
+      gradientBackground([[0, '#69351d'], [0.42, '#d17c45'], [0.76, '#f7cda4'], [1, '#fff5e9']], 'vertical');
+      radialGlow(280, 250, 320, 'rgba(255,221,155,0.45)');
+      radialGlow(820, 220, 280, 'rgba(255,151,78,0.38)');
+      ctx.fillStyle = 'rgba(83,39,22,0.28)';
+      ctx.fillRect(0, 660, W, 190);
+      for (let x = 80; x < W; x += 170) {
+        drawFlower(x, 680 + (x % 3) * 18, 0.42, '#ffb000', '#7a3518');
+      }
+      drawCup(540, 555, 1.18);
+      drawFlower(250, 512, 0.58, '#ffcf33', '#7a3518');
+      drawFlower(825, 505, 0.55, '#ff8a00', '#7a3518');
+      drawHeadline('Good Morning', 'Start Your Day with a Smile', 230, '#fff6de', '#ffd480');
+      drawReservedFooter('rgba(62,31,20,0.28)');
+    }
+
+    function navratri() {
+      gradientBackground([[0, '#25004f'], [0.36, '#7c1fb1'], [0.72, '#ef3f8f'], [1, '#ffb000']], 'diag');
+      radialGlow(190, 178, 310, 'rgba(255,213,74,0.35)');
+      radialGlow(830, 310, 360, 'rgba(255,255,255,0.18)');
+      drawDandiya(250, 570, -0.62, '#ffe066', '#e91e63');
+      drawDandiya(832, 545, 0.62, '#fff3b0', '#00bfa6');
+      ctx.save();
+      ctx.translate(540, 588);
+      for (let i = 0; i < 36; i += 1) {
+        ctx.rotate(Math.PI / 18);
+        ctx.strokeStyle = i % 2 ? 'rgba(255,255,255,0.28)' : 'rgba(255,216,92,0.34)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 118);
+        ctx.lineTo(0, 238);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,0.17)';
+      for (let i = 0; i < 12; i += 1) {
+        ctx.beginPath();
+        ctx.arc(115 + i * 78, 718 + Math.sin(i) * 24, 13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawHeadline('Happy Navratri', 'Jai Mata Di', 250, '#fff8d2', '#ffd166');
+      drawReservedFooter('rgba(36,0,75,0.28)');
+    }
+
+    function rakshaBandhan() {
+      gradientBackground([[0, '#fff2d8'], [0.42, '#ff9fbd'], [0.75, '#ec2f7b'], [1, '#7c1fb1']], 'diag');
+      radialGlow(540, 396, 390, 'rgba(255,255,255,0.45)');
+      radialGlow(210, 180, 280, 'rgba(255,210,92,0.4)');
+      drawRakhi(540, 555, 1.05);
+      drawFlower(190, 355, 0.55, '#fff0f4', '#ffb000');
+      drawFlower(890, 350, 0.52, '#fff0f4', '#ffb000');
+      drawFlower(230, 710, 0.44, '#ffcf33', '#ec2f7b');
+      drawFlower(850, 710, 0.44, '#ffcf33', '#ec2f7b');
+      drawHeadline('Happy Raksha Bandhan', 'Celebrating the Bond of Love', 218, '#6b1038', '#fff4b3');
+      drawReservedFooter('rgba(74,12,59,0.22)');
+    }
+
+    const renderers = {
+      good_morning_01: goodMorningSunrise,
+      good_morning_02: goodMorningChai,
+      navratri_01: navratri,
+      raksha_bandhan_01: rakshaBandhan
+    };
+
+    (renderers[id] || goodMorningSunrise)();
+    canvas.dataset.ready = 'true';
+  </script>
+</body>
+</html>

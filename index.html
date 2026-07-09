@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PosterBanao - Festival Greeting & WhatsApp Poster Maker for Your Business</title>
+  <meta name="description" content="Create stunning festival greetings with your business branding. Free WhatsApp poster maker for Diwali, Eid, Holi & more. Made for Indian shop owners.">
+  <meta name="keywords" content="festival poster maker, whatsapp greeting, business poster, diwali poster, eid greeting, indian festival">
+  <meta property="og:title" content="PosterBanao - WhatsApp Business Poster Maker">
+  <meta property="og:description" content="Create stunning festival greetings with your shop branding in seconds!">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0D0B1A">
+  <link rel="icon" href="assets/brand/posterbanao-mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/brand/posterbanao-icon-192.png">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Main App Container -->
+  <div class="app-container" id="appContainer">
+
+    <!-- ========== HEADER ========== -->
+    <header class="app-header" id="appHeader" style="display: none;">
+      <div class="app-logo">
+        <img class="app-logo-icon" src="assets/brand/posterbanao-mark.svg" alt="" aria-hidden="true">
+        <span class="app-logo-text">PosterBanao</span>
+      </div>
+      <div class="header-actions">
+        <button class="btn-icon btn-icon-text" id="btnEditProfile" title="Edit Profile" aria-label="Edit Profile">
+          Profile
+        </button>
+      </div>
+    </header>
+
+    <!-- ========== SCREEN 1: WELCOME ========== -->
+    <section class="screen active" id="screenWelcome">
+      <div class="welcome-screen">
+        <div class="welcome-visual" aria-hidden="true">
+          <div class="welcome-phone-preview">
+            <img class="welcome-main-photo" src="assets/photos/wedding_real.jpg" alt="">
+            <div class="welcome-poster-overlay">
+              <span>Wedding Invite</span>
+              <strong>Your Brand</strong>
+            </div>
+          </div>
+          <img class="welcome-thumb welcome-thumb-one" src="assets/photos/retail_offer_real.jpg" alt="">
+          <img class="welcome-thumb welcome-thumb-two" src="assets/photos/birthday_cake_real.jpg" alt="">
+        </div>
+
+        <h1 class="heading-1 welcome-title">
+          <span class="text-gradient">PosterBanao</span>
+        </h1>
+        <p class="welcome-subtitle">
+          Create polished greetings, invites and offer posters with your business branding in seconds.
+        </p>
+
+        <div class="welcome-features">
+          <div class="welcome-feature">
+            <div class="welcome-feature-icon">ID</div>
+            <span class="welcome-feature-text">Smart Profile</span>
+          </div>
+          <div class="welcome-feature">
+            <div class="welcome-feature-icon">PH</div>
+            <span class="welcome-feature-text">Real Photos</span>
+          </div>
+          <div class="welcome-feature">
+            <div class="welcome-feature-icon">HD</div>
+            <span class="welcome-feature-text">Share Ready</span>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg btn-block" id="btnGetStarted">
+          Get Started
+        </button>
+      </div>
+    </section>
+
+    <!-- ========== SCREEN 2: PROFILE SETUP ========== -->
+    <section class="screen" id="screenProfile">
+      <div class="profile-header">
+        <h2 class="heading-2">Set Up Your <span class="text-gradient">Business</span></h2>
+        <p class="text-secondary" style="font-size: var(--fs-sm);">Save the exact brand details that should appear on every poster.</p>
+      </div>
+
+      <div class="profile-steps">
+        <div class="profile-step active" id="step1"></div>
+        <div class="profile-step" id="step2"></div>
+        <div class="profile-step" id="step3"></div>
+      </div>
+
+      <form id="profileForm" class="glass-card profile-form" autocomplete="on">
+        <!-- Shop Name -->
+        <div class="form-group" id="groupShopName">
+          <label class="form-label" for="inputShopName">Business Name *</label>
+          <input type="text" class="form-input" id="inputShopName" placeholder="e.g. Sharma General Store" maxlength="52" autocomplete="organization" required>
+          <span class="form-help">Use the registered or commonly known name. We will clean extra spaces automatically.</span>
+          <span class="form-error">Please enter your business name</span>
+        </div>
+
+        <!-- Poster Display Name -->
+        <div class="form-group" id="groupDisplayName">
+          <label class="form-label" for="inputDisplayName">Poster Display Name</label>
+          <input type="text" class="form-input" id="inputDisplayName" placeholder="Auto-filled from business name" maxlength="36" autocomplete="organization-title">
+          <span class="form-help">Shorter names look better on posters. Leave blank to use the business name.</span>
+          <span class="form-error">Please use at least 2 characters</span>
+        </div>
+
+        <!-- Business Type -->
+        <div class="form-group">
+          <label class="form-label" for="inputBusinessType">Business Type</label>
+          <select class="form-input form-select" id="inputBusinessType" autocomplete="organization-title">
+            <option value="">Select type</option>
+            <option value="Retail Store">Retail Store</option>
+            <option value="Restaurant / Cafe">Restaurant / Cafe</option>
+            <option value="Salon / Beauty">Salon / Beauty</option>
+            <option value="Clinic / Healthcare">Clinic / Healthcare</option>
+            <option value="Education / Coaching">Education / Coaching</option>
+            <option value="Event / Wedding">Event / Wedding</option>
+            <option value="Real Estate">Real Estate</option>
+            <option value="Other Business">Other Business</option>
+          </select>
+        </div>
+
+        <!-- Phone Number -->
+        <div class="form-group" id="groupPhone">
+          <label class="form-label" for="inputPhone">Phone Number <span style="opacity:0.5;">(Optional)</span></label>
+          <input type="tel" class="form-input" id="inputPhone" placeholder="e.g. 98765 43210" maxlength="20" inputmode="tel" autocomplete="tel">
+          <span class="form-help">Indian numbers are formatted as +91 98765 43210. Other country codes are kept intact.</span>
+          <span class="form-error">Please enter a valid phone number</span>
+        </div>
+
+        <!-- Address (optional) -->
+        <div class="form-group">
+          <label class="form-label" for="inputAddress">Address <span style="opacity:0.5;">(Optional)</span></label>
+          <input type="text" class="form-input" id="inputAddress" placeholder="e.g. Main Market, Sector 22, Chandigarh" maxlength="90" autocomplete="street-address">
+        </div>
+
+        <!-- Tagline (optional) -->
+        <div class="form-group">
+          <label class="form-label" for="inputTagline">Tagline <span style="opacity:0.5;">(Optional)</span></label>
+          <input type="text" class="form-input" id="inputTagline" placeholder="e.g. Quality products since 1995" maxlength="58">
+        </div>
+
+        <!-- Logo Upload -->
+        <div class="form-group">
+          <label class="form-label">Business Logo <span style="opacity:0.5;">(Optional)</span></label>
+          <div class="logo-upload-area" id="logoUploadArea">
+            <div class="logo-upload-icon">LOGO</div>
+            <img class="logo-preview" id="logoPreview" alt="Logo preview">
+            <div class="logo-upload-text">
+              <strong>Tap to upload</strong> your logo<br>
+              <span style="font-size:0.7rem; opacity:0.6;">PNG, JPG, WebP - Max 2MB</span>
+            </div>
+            <input type="file" id="inputLogo" accept="image/png, image/jpeg, image/webp" aria-label="Upload logo">
+          </div>
+        </div>
+
+        <div class="profile-brand-kit" aria-labelledby="profileBrandKitTitle">
+          <div class="profile-brand-kit-header">
+            <div>
+              <span class="identity-preview-label">Brand Kit</span>
+              <h3 id="profileBrandKitTitle">Poster Defaults</h3>
+            </div>
+          </div>
+
+          <div class="profile-brand-toggle-grid" id="profileBrandDefaultToggles" aria-label="Brand fields shown by default">
+            <label class="profile-brand-toggle">
+              <input type="checkbox" data-profile-brand-show="logo" checked>
+              <span>Logo</span>
+            </label>
+            <label class="profile-brand-toggle">
+              <input type="checkbox" data-profile-brand-show="business_name" checked>
+              <span>Name</span>
+            </label>
+            <label class="profile-brand-toggle">
+              <input type="checkbox" data-profile-brand-show="phone" checked>
+              <span>Phone</span>
+            </label>
+            <label class="profile-brand-toggle">
+              <input type="checkbox" data-profile-brand-show="tagline" checked>
+              <span>Tagline</span>
+            </label>
+            <label class="profile-brand-toggle">
+              <input type="checkbox" data-profile-brand-show="address" checked>
+              <span>Address</span>
+            </label>
+          </div>
+
+          <div class="profile-brand-settings">
+            <label class="select-control profile-brand-field">
+              <span>Placement</span>
+              <select id="inputBrandPresetDefault">
+                <option value="bottom_bar">Bottom Bar</option>
+                <option value="top_bar">Top Bar</option>
+                <option value="left_stack">Left Stack</option>
+                <option value="right_stack">Right Stack</option>
+                <option value="corner_logo">Corner Logo</option>
+                <option value="clean">Clean</option>
+              </select>
+            </label>
+            <label class="color-control profile-brand-field">
+              <span>Text Color</span>
+              <input type="color" id="inputBrandTextColorDefault" value="#FFFFFF">
+            </label>
+            <label class="select-control profile-brand-field">
+              <span>Logo Shape</span>
+              <select id="inputLogoShapeDefault">
+                <option value="circle">Circle</option>
+                <option value="rounded">Rounded</option>
+                <option value="rect">Square</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="identity-preview" id="identityPreview" aria-live="polite">
+          <div class="identity-preview-mark" id="identityPreviewMark">PB</div>
+          <div class="identity-preview-copy">
+            <span class="identity-preview-label">Poster identity</span>
+            <strong id="identityPreviewName">Your Business</strong>
+            <span id="identityPreviewMeta">Phone number will appear here</span>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block btn-lg mt-lg" id="btnSaveProfile">
+          Save & Start Creating
+        </button>
+      </form>
+    </section>
+
+    <!-- ========== SCREEN 3: TEMPLATE GALLERY ========== -->
+    <section class="screen" id="screenGallery">
+      <div class="gallery-header">
+        <h2 class="heading-2">Choose a <span class="text-gradient">Template</span></h2>
+        <p class="gallery-subtitle">Search events, invites, offers, real photos, festivals and saved designs.</p>
+      </div>
+
+      <div class="gallery-search">
+        <input type="search" class="form-input" id="inputTemplateSearch" placeholder="Search birthday, wedding, sale, photo..." autocomplete="off">
+        <button class="btn btn-primary btn-sm" id="btnCreateCustom" type="button">Blank Card</button>
+      </div>
+
+      <div class="media-type-pills" id="mediaTypePills" aria-label="Template type">
+        <button class="media-type-pill active" type="button" data-media-type="all">All Designs</button>
+        <button class="media-type-pill" type="button" data-media-type="image">Images</button>
+        <button class="media-type-pill" type="button" data-media-type="video">Videos</button>
+      </div>
+      <div class="gallery-results-meta" id="galleryResultsMeta" aria-live="polite"></div>
+
+      <!-- Category Filter -->
+      <div class="category-pills" id="categoryPills">
+        <!-- Category buttons injected by JS -->
+      </div>
+
+      <!-- Template Grid -->
+      <div class="template-grid" id="templateGrid">
+        <!-- Templates injected by JS -->
+      </div>
+    </section>
+
+    <!-- ========== SCREEN 4: POSTER EDITOR ========== -->
+    <section class="screen editor-screen" id="screenEditor">
+      <button class="editor-back-btn" id="btnBackToGallery">
+        Back to Templates
+      </button>
+
+      <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="posterCanvas" width="1080" height="1080"></canvas>
+        <div class="canvas-selection-box" id="canvasSelectionBox" hidden aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="canvas-delete-zone" id="canvasDeleteZone" hidden aria-hidden="true">
+          <span class="delete-zone-icon">×</span>
+          <span class="delete-zone-label">Delete</span>
+        </div>
+      </div>
+
+      <div class="editor-info-bar">
+        <div>
+          <div class="editor-template-name" id="editorTemplateName">Template</div>
+          <div class="editor-template-category" id="editorTemplateCategory">Category</div>
+        </div>
+        <span class="template-card-badge badge-free" id="editorBadge">FREE</span>
+      </div>
+
+      <div class="video-preview-card" id="videoPreviewCard" style="display:none;">
+        <div class="video-preview-header">
+          <span>Live Video Preview</span>
+          <span id="videoPreviewPreset">3D Motion</span>
+        </div>
+        <canvas id="videoPreviewCanvas" width="1080" height="1080"></canvas>
+      </div>
+
+      <div class="editor-bottom-sheet" id="editorBottomSheet" data-sheet-state="collapsed" aria-label="Editor controls">
+        <button class="editor-sheet-handle" id="editorSheetHandle" type="button" aria-label="Drag editor tools">
+          <span class="editor-sheet-grabber" aria-hidden="true"></span>
+        </button>
+
+        <div class="editor-tools" id="editorTools">
+          <div class="editor-command-rail" aria-label="Editor history">
+            <button class="quick-chip" id="btnUndoEdit" type="button" disabled>Undo</button>
+            <button class="quick-chip" id="btnRedoEdit" type="button" disabled>Redo</button>
+          </div>
+
+          <div class="editor-tabbar" id="editorTabbar" role="tablist" aria-label="Editor tools">
+            <button class="editor-tab active" data-editor-tab="brand" type="button" role="tab" aria-selected="true">Brand</button>
+            <button class="editor-tab" data-editor-tab="text" type="button" role="tab" aria-selected="false">Text</button>
+            <button class="editor-tab" data-editor-tab="stickers" type="button" role="tab" aria-selected="false">Stickers</button>
+            <button class="editor-tab" data-editor-tab="photo" type="button" role="tab" aria-selected="false">Photo</button>
+            <button class="editor-tab" data-editor-tab="adjust" type="button" role="tab" aria-selected="false">Adjust</button>
+            <button class="editor-tab" data-editor-tab="crop" type="button" role="tab" aria-selected="false">Crop</button>
+            <button class="editor-tab" data-editor-tab="layers" type="button" role="tab" aria-selected="false">Layers</button>
+            <button class="editor-tab" data-editor-tab="animation" type="button" role="tab" aria-selected="false">Motion</button>
+            <button class="editor-tab" data-editor-tab="export" type="button" role="tab" aria-selected="false">Export</button>
+          </div>
+
+          <div class="editor-sheet-content" id="editorSheetContent">
+            <div class="editor-tab-panel active" data-editor-tab-panel="brand">
+              <div class="section-label">Brand Placement</div>
+              <div class="brand-preset-grid" id="brandPresetGrid">
+                <button class="brand-preset active" type="button" data-brand-preset="bottom_bar">Bottom Bar</button>
+                <button class="brand-preset" type="button" data-brand-preset="top_bar">Top Bar</button>
+                <button class="brand-preset" type="button" data-brand-preset="left_stack">Left Stack</button>
+                <button class="brand-preset" type="button" data-brand-preset="right_stack">Right Stack</button>
+                <button class="brand-preset" type="button" data-brand-preset="corner_logo">Corner Logo</button>
+                <button class="brand-preset" type="button" data-brand-preset="clean">Clean</button>
+              </div>
+
+              <div class="profile-brand-summary" id="profileBrandSummary" aria-live="polite"></div>
+              <button class="btn btn-secondary btn-block" id="btnApplyProfileBrand" type="button">Apply Profile Brand</button>
+
+              <div class="brand-control-panel" id="brandControlPanel">
+                <div class="brand-control-header">
+                  <span id="brandSelectedName">Business Name</span>
+                  <button class="mini-action" id="btnResetBrandText" type="button">Reset</button>
+                </div>
+                <div class="control-grid brand-control-grid">
+                  <label class="color-control" id="brandColorControl">
+                    <span>Color</span>
+                    <input type="color" id="inputBrandColor" value="#ffffff">
+                  </label>
+                  <label class="select-control" id="brandLogoShapeControl">
+                    <span>Logo Shape</span>
+                    <select id="selectBrandLogoShape">
+                      <option value="circle">Circle</option>
+                      <option value="rounded">Rounded</option>
+                      <option value="rect">Square</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-tab-panel" data-editor-tab-panel="layers">
+              <div class="section-label">Layers</div>
+              <div class="editor-tool-actions">
+                <button class="btn btn-secondary btn-sm" id="btnDeleteLayer" type="button">Delete</button>
+              </div>
+              <div class="layer-status" id="layerPills" aria-live="polite"></div>
+            </div>
+
+            <div class="layer-controls editor-tab-panel" id="layerControls" data-editor-tab-panel="text">
+              <div class="section-label">Text</div>
+              <div class="editor-tool-actions">
+                <button class="btn btn-secondary btn-sm" id="btnAddTextLayer" type="button">Add Text</button>
+              </div>
+              <div class="text-control" id="layerTextControl">
+                <label class="form-label" for="inputLayerText">Text</label>
+                <input type="text" class="form-input" id="inputLayerText" maxlength="80">
+              </div>
+              <div class="option-rail" id="textFontRail" aria-label="Text styles"></div>
+              <div class="option-rail" id="textStyleRail" aria-label="Text effects"></div>
+              <div class="option-rail" id="textColorRail" aria-label="Text colors"></div>
+              <label class="color-control compact-control">
+                <span>Custom Color</span>
+                <input type="color" id="inputLayerColor" value="#ffffff">
+              </label>
+            </div>
+
+            <div class="editor-tab-panel" data-editor-tab-panel="stickers">
+              <div class="section-label">Stickers</div>
+              <div class="option-rail sticker-rail" id="stickerRail" aria-label="Marketing stickers"></div>
+            </div>
+
+            <div class="editor-tab-panel" data-editor-tab-panel="photo">
+              <div class="section-label">Photo</div>
+              <div class="editor-tool-actions">
+                <button class="btn btn-secondary btn-sm" id="btnAddImageLayer" type="button">Add Image</button>
+                <button class="btn btn-primary btn-sm" id="btnFillSlot" type="button">Replace Photo</button>
+              </div>
+              <div class="image-upload-control" id="layerImageControl">
+                <label class="form-label" for="inputLayerImage">Image</label>
+                <input type="file" class="form-input" id="inputLayerImage" accept="image/png, image/jpeg, image/webp">
+              </div>
+              <div class="option-rail filter-rail" id="photoFilterRail" aria-label="Photo filters"></div>
+            </div>
+
+            <div class="editor-tab-panel" data-editor-tab-panel="adjust">
+              <div class="section-label">Adjust</div>
+              <div class="adjust-control-stack" id="adjustControlStack"></div>
+            </div>
+
+            <div class="editor-tab-panel" data-editor-tab-panel="crop">
+              <div class="section-label">Crop</div>
+              <div class="option-rail" id="cropFitRail" aria-label="Photo fit"></div>
+              <div class="option-rail" id="cropMaskRail" aria-label="Photo masks"></div>
+              <div class="rotation-wheel-card" id="rotationWheelCard">
+                <div class="rotation-wheel-header">
+                  <span>Straighten</span>
+                  <output id="rotationWheelValue" for="rotationWheel">0°</output>
+                  <button class="mini-action" id="btnResetRotation" type="button">Reset</button>
+                </div>
+                <div class="wheel-picker" id="rotationWheel" aria-label="Straighten selected photo"></div>
+              </div>
+              <div class="control-grid">
+                <label class="range-control" id="layerSpaceControl">
+                  <span>Frame</span>
+                  <input type="range" id="inputLayerSpace" min="0" max="14" step="1">
+                </label>
+                <label class="range-control" id="layerCropZoomControl">
+                  <span>Crop Zoom</span>
+                  <input type="range" id="inputLayerCropZoom" min="100" max="400" step="5">
+                </label>
+              </div>
+            </div>
+
+            <div class="animation-controls editor-tab-panel" id="animationControls" data-editor-tab-panel="animation" style="display:none;">
+              <div class="section-label">Animation</div>
+              <div class="control-grid">
+                <label class="select-control">
+                  <span>Preset</span>
+                  <select id="selectAnimationPreset">
+                    <option value="cinematic">Cinematic</option>
+                    <option value="sparkle">Sparkle</option>
+                    <option value="confetti">Confetti</option>
+                    <option value="spotlight">Spotlight</option>
+                    <option value="pulse">Pulse</option>
+                    <option value="slide">Slide</option>
+                    <option value="zoom">Zoom</option>
+                    <option value="mandap3d">3D Mandap</option>
+                    <option value="rangoli3d">3D Rangoli</option>
+                    <option value="stage3d">3D Stage</option>
+                    <option value="product3d">3D Product</option>
+                    <option value="photoOrbit3d">3D Photo Orbit</option>
+                    <option value="fireworks3d">3D Fireworks</option>
+                    <option value="confetti3d">3D Confetti</option>
+                    <option value="luxury3d">3D Luxury Scene</option>
+                  </select>
+                </label>
+                <label class="range-control">
+                  <span>Intensity</span>
+                  <input type="range" id="inputAnimationIntensity" min="20" max="200" step="5">
+                </label>
+                <label class="range-control">
+                  <span>Speed</span>
+                  <input type="range" id="inputAnimationSpeed" min="50" max="200" step="5">
+                </label>
+              </div>
+            </div>
+
+            <div class="editor-export-actions editor-tab-panel" data-editor-tab-panel="export">
+              <div class="section-label">Export</div>
+              <div class="export-action-grid">
+                <button class="btn btn-secondary btn-block" id="btnSaveDesign" type="button">
+                  Save to My Designs
+                </button>
+                <button class="btn btn-primary btn-block btn-lg" id="btnDownloadHD">
+                  Download HD Poster
+                </button>
+                <button class="btn btn-secondary btn-block" id="btnDownloadVideo" style="display:none;">
+                  Create Video Invite
+                </button>
+                <button class="btn btn-secondary btn-block" id="btnDownloadAnimatedImage" style="display:none;">
+                  Download Animated GIF
+                </button>
+                <button class="btn btn-secondary btn-block" id="btnShareWhatsApp">
+                  Share to WhatsApp
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div><!-- /app-container -->
+  <!-- ========== ONBOARDING OVERLAY ========== -->
+  <div class="onboarding-overlay" id="onboardingOverlay">
+    <div class="onboarding-card">
+      <div class="onboarding-emoji" id="onboardingEmoji">1</div>
+      <div class="onboarding-step-title" id="onboardingTitle">Step 1</div>
+      <div class="onboarding-step-desc" id="onboardingDesc">Description</div>
+      <div class="onboarding-dots" id="onboardingDots">
+        <div class="onboarding-dot active"></div>
+        <div class="onboarding-dot"></div>
+        <div class="onboarding-dot"></div>
+      </div>
+      <button class="btn btn-primary btn-block" id="btnOnboardingNext">Next</button>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/profile.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/canvas-engine.js"></script>
+  <script src="js/native-bridge.js"></script>
+  <script src="js/download.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/video.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>

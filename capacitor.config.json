@@ -1,0 +1,13 @@
+{
+  "appId": "com.posterbanao.app",
+  "appName": "PosterBanao",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}
