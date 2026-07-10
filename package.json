@@ -4,7 +4,7 @@
   "private": true,
   "description": "Festival Greeting & WhatsApp Poster Maker",
   "scripts": {
-    "serve": "python -m http.server 8765 --bind 0.0.0.0",
+    "serve": "npx -y serve -l 8765",
     "build:web": "node tools/build-www.js",
     "render:server": "node server/video-render-service.js",
     "render:smoke": "node server/render-smoke-test.js",

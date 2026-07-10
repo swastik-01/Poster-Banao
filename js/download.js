@@ -101,7 +101,7 @@ const DownloadManager = (() => {
         const lines = [`Greetings from ${displayName}`];
         if (profile.phone) lines.push(`Phone: ${profile.phone}`);
         const text = encodeURIComponent(lines.join('\n'));
-        window.open(`https://wa.me/?text=${text}`, '_blank');
+        window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
       }
       return true;
     } catch (e) {
@@ -109,7 +109,7 @@ const DownloadManager = (() => {
       const lines = [`Greetings from ${displayName}`];
       if (profile.phone) lines.push(`Phone: ${profile.phone}`);
       const text = encodeURIComponent(lines.join('\n'));
-      window.open(`https://wa.me/?text=${text}`, '_blank');
+      window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
       return false;
     }
   }

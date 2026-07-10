@@ -47,8 +47,8 @@
               <strong>Your Brand</strong>
             </div>
           </div>
-          <img class="welcome-thumb welcome-thumb-one" src="assets/photos/retail_offer_real.jpg" alt="">
-          <img class="welcome-thumb welcome-thumb-two" src="assets/photos/birthday_cake_real.jpg" alt="">
+          <img class="welcome-thumb welcome-thumb-one" src="assets/photos/retail_offer_real.jpg" alt="" loading="lazy">
+          <img class="welcome-thumb welcome-thumb-two" src="assets/photos/birthday_cake_real.jpg" alt="" loading="lazy">
         </div>
 
         <h1 class="heading-1 welcome-title">
@@ -504,6 +504,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="js/utils.js"></script>
   <script src="js/profile.js"></script>
   <script src="js/templates.js"></script>
   <script src="js/canvas-engine.js"></script>
@@ -513,5 +514,14 @@
   <script src="js/video.js"></script>
   <script src="js/app.js"></script>
 
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+          .then(reg => console.log('Service Worker registered successfully:', reg.scope))
+          .catch(err => console.error('Service Worker registration failed:', err));
+      });
+    }
+  </script>
 </body>
 </html>

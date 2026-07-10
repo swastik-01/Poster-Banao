@@ -143,21 +143,36 @@ const App = (() => {
    * Initialize the app
    */
   function init() {
-    renderCategoryPills();
-    renderMediaTypePills();
+    try {
+      renderCategoryPills();
+      renderMediaTypePills();
 
-    // Check if profile exists → decide which screen to show
-    if (ProfileManager.hasProfile()) {
-      navigateTo('gallery', { replace: true });
-    } else {
-      navigateTo('welcome', { replace: true });
-      // Show onboarding for first time
-      if (!localStorage.getItem('posterbanao_onboarded')) {
-        // Onboarding will show after welcome
+      // Check if profile exists → decide which screen to show
+      if (ProfileManager.hasProfile()) {
+        navigateTo('gallery', { replace: true });
+      } else {
+        navigateTo('welcome', { replace: true });
+        // Show onboarding for first time
+        if (!localStorage.getItem('posterbanao_onboarded')) {
+          // Onboarding will show after welcome
+        }
+      }
+
+      bindEvents();
+    } catch (error) {
+      console.error('Fatal initialization error in PosterBanao App:', error);
+      const container = document.getElementById('appContainer');
+      if (container) {
+        container.innerHTML = `
+          <div class="empty-state" style="padding: 2rem; text-align: center;">
+            <div class="empty-state-icon" style="color: var(--saffron); font-size: 3rem; margin-bottom: 1rem;">⚠️</div>
+            <h2 class="heading-2">Something went wrong</h2>
+            <p class="text-secondary" style="margin-top: 1rem;">We had trouble loading the app. Please reload or clear your storage.</p>
+            <button class="btn btn-primary" onclick="window.location.reload()" style="margin-top: 1.5rem; display: inline-block;">Reload App</button>
+          </div>
+        `;
       }
     }
-
-    bindEvents();
   }
 
   /**
@@ -335,6 +350,7 @@ const App = (() => {
    */
   function showToast(message, type = 'success', duration = 3000) {
     const container = document.getElementById('toastContainer');
+    if (!container) return;
     const toast = document.createElement('div');
 
     const icons = {
@@ -344,11 +360,16 @@ const App = (() => {
     };
 
     toast.className = `toast toast-${type}`;
-    toast.innerHTML = `
-      <span class="toast-icon">${icons[type] || 'i'}</span>
-      <span>${message}</span>
-    `;
-
+    
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'toast-icon';
+    iconSpan.textContent = icons[type] || 'i';
+    
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    
+    toast.appendChild(iconSpan);
+    toast.appendChild(textSpan);
     container.appendChild(toast);
 
     setTimeout(() => {
@@ -764,163 +785,7 @@ const App = (() => {
   // GALLERY
   // =======================================
 
-  async function loadGalleryLegacy(category = 'all') {
-    const grid = document.getElementById('templateGrid');
-    const templates = TemplateRegistry.getByCategory(category);
-
-    // Show loading shimmer
-    grid.innerHTML = templates.map(() => `
-      <div class="template-card loading">
-        <div style="width:100%; height:100%;"></div>
-      </div>
-    `).join('');
-
-    // Load actual templates
-    setTimeout(async () => {
-      const cards = [];
-      for (const template of templates) {
-        let thumbSrc = null;
-        if (template.path) {
-          thumbSrc = template.path;
-        } else {
-          // Generate canvas thumbnail
-          try {
-            thumbSrc = await CanvasEngine.generateThumbnail(template.id);
-          } catch (e) {
-            console.warn('Thumbnail generation failed:', e);
-          }
-        }
-
-        const badgeClass = template.isVideoInvite ? 'badge-video' : template.isPhotoTemplate ? 'badge-photo' : template.isPremium ? 'badge-premium' : 'badge-free';
-        const badgeText = template.isVideoInvite ? 'VIDEO' : template.isPhotoTemplate ? 'PHOTO' : template.isPremium ? 'PREMIUM' : 'FREE';
-
-        cards.push(`
-          <div class="template-card" data-template-id="${template.id}" role="button" tabindex="0"
-               aria-label="Select ${template.name} template">
-            ${thumbSrc
-              ? `<img src="${thumbSrc}" alt="${template.name}" loading="lazy">`
-              : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:3rem;background:linear-gradient(135deg,${(template.canvasGen?.gradient || ['#333','#555']).join(',')});">
-                  ${template.emoji}
-                </div>`
-            }
-            <span class="template-card-badge ${badgeClass}">${badgeText}</span>
-            ${template.isVideoInvite ? '<span class="template-card-play" aria-hidden="true">▶</span>' : ''}
-            <div class="template-card-overlay">
-              <span class="template-card-name">${visibleTemplateTitle(template)}</span>
-              <span class="template-card-meta">${template.categoryLabel || template.category}</span>
-            </div>
-          </div>
-        `);
-      }
-      grid.innerHTML = cards.join('');
-    }, 400); // Small delay for shimmer effect
-  }
-
-  function handleCategoryFilterLegacy(e) {
-    const pill = e.target.closest('.category-pill');
-    if (!pill) return;
-
-    // Update active state
-    document.querySelectorAll('.category-pill').forEach(p => p.classList.remove('active'));
-    pill.classList.add('active');
-
-    // Load templates for category
-    const category = pill.dataset.category;
-    loadGallery(category);
-  }
-
-  function handleTemplateSelectLegacy(e) {
-    const card = e.target.closest('.template-card');
-    if (!card) return;
-
-    const templateId = card.dataset.templateId;
-    if (!templateId) return;
-
-    selectTemplate(templateId);
-  }
-
-  function handleTemplateKeydownLegacy(e) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-
-    const card = e.target.closest('.template-card');
-    if (!card) return;
-
-    e.preventDefault();
-    const templateId = card.dataset.templateId;
-    if (templateId) selectTemplate(templateId);
-  }
-
-  function selectTemplateLegacy(templateId) {
-    currentTemplateId = templateId;
-    openEditor(templateId);
-  }
-
-  // =======================================
-  // EDITOR
-  // =======================================
-
-  async function openEditorLegacy(templateId) {
-    navigateTo('editor');
-
-    const template = TemplateRegistry.getById(templateId);
-    const profile = ProfileManager.getProfile();
-
-    if (!template || !profile) {
-      showToast('Error loading template', 'error');
-      return;
-    }
-
-    // Update editor info
-    document.getElementById('editorTemplateName').textContent = visibleTemplateTitle(template);
-    document.getElementById('editorTemplateCategory').textContent = template.category.replace('_', ' ').toUpperCase();
-
-    const badge = document.getElementById('editorBadge');
-    if (template.isVideoInvite) {
-      badge.className = 'template-card-badge badge-video';
-      badge.textContent = 'VIDEO';
-    } else if (template.isPhotoTemplate) {
-      badge.className = 'template-card-badge badge-photo';
-      badge.textContent = 'PHOTO';
-    } else if (template.isPremium) {
-      badge.className = 'template-card-badge badge-premium';
-      badge.textContent = 'PREMIUM';
-    } else {
-      badge.className = 'template-card-badge badge-free';
-      badge.textContent = 'FREE';
-    }
-
-    const btnHD = document.getElementById('btnDownloadHD');
-    const btnVideo = document.getElementById('btnDownloadVideo');
-    const btnGif = document.getElementById('btnDownloadAnimatedImage');
-    if (btnHD) btnHD.textContent = 'Download HD Poster';
-    if (btnVideo) btnVideo.style.display = template.isVideoInvite ? 'flex' : 'none';
-    if (btnGif) btnGif.style.display = template.isVideoInvite ? 'flex' : 'none';
-
-    // Render poster preview
-    try {
-      await CanvasEngine.renderPoster(templateId, profile, {
-        withWatermark: false
-      });
-      refreshVideoPreview();
-    } catch (e) {
-      console.error('Error rendering poster:', e);
-      showToast('Error rendering poster', 'error');
-    }
-  }
-
-  // =======================================
-  // EXPANDED GALLERY AND EDITOR
-  // =======================================
-
-  function escapeHtml(value) {
-    return (value ?? '').toString().replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
-    }[char]));
-  }
+  const escapeHtml = PBUtils.escapeHtml;
 
   function visibleTemplateTitle(template, title = null) {
     const name = title || template?.name || '';
@@ -1049,9 +914,13 @@ const App = (() => {
     });
   }
 
+  const debouncedLoadGallery = PBUtils.debounce((category) => {
+    loadGallery(category);
+  }, 250);
+
   function handleTemplateSearch(e) {
     searchQuery = e.target.value.trim();
-    loadGallery(currentCategory);
+    debouncedLoadGallery(currentCategory);
   }
 
   function isTemplateVideo(template) {
@@ -1239,12 +1108,14 @@ const App = (() => {
   function handleCategoryFilter(e) {
     const pill = e.target.closest('.category-pill');
     if (!pill) return;
+    if (typeof debouncedLoadGallery !== 'undefined') debouncedLoadGallery.cancel();
     loadGallery(pill.dataset.category);
   }
 
   function handleMediaTypeFilter(e) {
     const pill = e.target.closest('.media-type-pill');
     if (!pill) return;
+    if (typeof debouncedLoadGallery !== 'undefined') debouncedLoadGallery.cancel();
     currentMediaType = pill.dataset.mediaType || 'all';
     loadGallery(currentCategory);
   }
@@ -1293,8 +1164,28 @@ const App = (() => {
   }
 
   function designsEqual(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
     try {
-      return JSON.stringify(a) === JSON.stringify(b);
+      const simplify = (design) => {
+        return {
+          id: design.id,
+          templateId: design.templateId,
+          brand: design.brand,
+          animation: design.animation,
+          layers: (design.layers || []).map(layer => {
+            const { src, logoDataURL, ...rest } = layer;
+            return {
+              ...rest,
+              hasSrc: !!src,
+              srcLength: src ? src.length : 0,
+              hasLogo: !!logoDataURL,
+              logoLength: logoDataURL ? logoDataURL.length : 0
+            };
+          })
+        };
+      };
+      return JSON.stringify(simplify(a)) === JSON.stringify(simplify(b));
     } catch {
       return false;
     }
@@ -1313,8 +1204,17 @@ const App = (() => {
     updateHistoryButtons();
   }
 
-  function pushEditorHistory() {
+  let lastHistoryPushAt = 0;
+
+  function pushEditorHistory(isContinuous = false) {
     if (!currentDesign) return;
+
+    const now = Date.now();
+    if (isContinuous && now - lastHistoryPushAt < 300) {
+      return;
+    }
+    lastHistoryPushAt = now;
+
     const snapshot = CanvasEngine.cloneDesign(currentDesign);
     const previous = editorUndoStack[editorUndoStack.length - 1];
     if (previous && designsEqual(previous, snapshot)) return;
@@ -2503,7 +2403,7 @@ const App = (() => {
     if (!layer || !isBrandLayer(layer)) return;
 
     const value = e.target.value;
-    pushEditorHistory();
+    pushEditorHistory(e.target.type === 'range' || e.target.type === 'color');
     if (e.target.id === 'inputBrandColor' && layer.type === 'text') {
       layer.color = value;
     }
@@ -2648,7 +2548,7 @@ const App = (() => {
 
     const target = photoEditTarget(true);
     if (!target) return;
-    pushEditorHistory();
+    pushEditorHistory(true);
     target.adjustments = normalizeAdjustments(target.adjustments);
     target.adjustments[input.dataset.adjustKey] = Number(input.value || 0);
     markDesignChanged(false);
@@ -3186,7 +3086,7 @@ const App = (() => {
     if (!layer || !currentDesign) return;
 
     const value = e.target.value;
-    pushEditorHistory();
+    pushEditorHistory(e.target.type === 'range' || e.target.type === 'color');
     if (e.target.id === 'inputLayerText' && layer.type === 'text') {
       layer.text = value;
       layer.role = null;
@@ -3215,7 +3115,7 @@ const App = (() => {
     const animation = ensureDesignAnimation();
     if (!animation || !currentDesign) return;
 
-    pushEditorHistory();
+    pushEditorHistory(e.target.type === 'range');
     if (e.target.id === 'selectAnimationPreset') {
       animation.preset = e.target.value;
     }

@@ -50,20 +50,8 @@ const VideoManager = (() => {
     return options.find(type => MediaRecorder.isTypeSupported(type)) || '';
   }
 
-  function safeFilePart(value, fallback = 'invite') {
-    return (value || fallback)
-      .toString()
-      .trim()
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .substring(0, 40) || fallback;
-  }
-
-  function clampNumber(value, min, max) {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return min;
-    return Math.max(min, Math.min(max, number));
-  }
+  const safeFilePart = PBUtils.safeFilePart;
+  const clampNumber = PBUtils.clampNumber;
 
   function writeAscii(bytes, value) {
     for (let i = 0; i < value.length; i += 1) {

@@ -20,14 +20,7 @@ const NativeBridge = (() => {
     );
   }
 
-  function safeFilePart(value, fallback = 'poster') {
-    return (value || fallback)
-      .toString()
-      .trim()
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .substring(0, 40) || fallback;
-  }
+  const safeFilePart = PBUtils.safeFilePart;
 
   function filenameFor(templateId, shopName) {
     const template = TemplateRegistry.getById(templateId);

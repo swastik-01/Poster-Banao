@@ -4,7 +4,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'www');
 const copyDirs = ['assets', 'css', 'js'];
-const copyFiles = ['manifest.json'];
+const copyFiles = ['manifest.json', 'sw.js'];
 
 function removeDir(target) {
   if (!fs.existsSync(target)) return;
