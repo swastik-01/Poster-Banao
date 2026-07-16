@@ -6,6 +6,7 @@
 const TemplateRegistry = (() => {
   const categoryOptions = [
     { id: 'all', label: 'All' },
+    { id: 'foldable', label: 'Foldable Cards' },
     { id: 'premium_themes', label: 'Premium Themes' },
     { id: 'photo', label: 'Real Photos' },
     { id: 'states', label: 'States' },
@@ -17,6 +18,7 @@ const TemplateRegistry = (() => {
     { id: 'business', label: 'Business' },
     { id: 'video', label: 'Video Invites' },
     { id: 'daily', label: 'Daily' },
+    { id: 'favorites', label: 'Favorites' },
     { id: 'saved', label: 'My Designs' }
   ];
 
@@ -2355,15 +2357,247 @@ const TemplateRegistry = (() => {
     ...createProductionTemplates(),
     ...createRegionalWeddingTemplates(),
     ...createFestivalTemplatePacks(),
-    ...createMotionShowcaseTemplates()
+    ...createMotionShowcaseTemplates(),
+    ...createFoldableCardTemplates()
   );
+
+  function createFoldableCardTemplates() {
+    return [
+      {
+        id: 'wedding_gatefold_01',
+        name: 'Royal Palace Gatefold',
+        category: 'foldable',
+        subcategory: 'wedding',
+        categoryLabel: 'Foldable Cards',
+        emoji: '💌',
+        tags: ['wedding', 'gatefold', 'palace', 'marriage', 'foldable'],
+        isPremium: true,
+        isFoldable: true,
+        foldType: 'gatefold',
+        canvasGen: {
+          gradient: ['#7c2d12', '#4c0519'],
+          text: 'Royal Wedding',
+          textColor: '#FFD700'
+        },
+        defaultLayers: [
+          { id: 'gate_title', type: 'text', text: 'Royal Wedding Invitation', x: 0.5, y: 0.35, fontSize: 48, color: '#FFD700', weight: 'bold', align: 'center', editable: true },
+          { id: 'gate_desc', type: 'text', text: 'Touch to Open Card', x: 0.5, y: 0.55, fontSize: 24, color: '#FFFFFF', align: 'center', editable: true }
+        ],
+        panels: [
+          {
+            id: 'left',
+            label: 'Left Cover Panel',
+            canvasGen: { gradient: ['#7c2d12', '#4c0519'] },
+            defaultLayers: [
+              { id: 'l_title', type: 'text', text: 'The Wedding', x: 0.5, y: 0.3, fontSize: 36, color: '#FFD700', weight: 'bold', align: 'center', editable: true },
+              { id: 'l_sub', type: 'text', text: 'Of', x: 0.5, y: 0.45, fontSize: 24, color: '#FFFFFF', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'right',
+            label: 'Right Cover Panel',
+            canvasGen: { gradient: ['#7c2d12', '#4c0519'] },
+            defaultLayers: [
+              { id: 'r_title', type: 'text', text: 'Aarav & Diya', x: 0.5, y: 0.3, fontSize: 36, color: '#FFD700', weight: 'bold', align: 'center', editable: true },
+              { id: 'r_sub', type: 'text', text: '2026', x: 0.5, y: 0.45, fontSize: 24, color: '#FFFFFF', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'inside',
+            label: 'Inside Invitation',
+            canvasGen: { gradient: ['#4c0519', '#2d0611'] },
+            defaultLayers: [
+              { id: 'in_header', type: 'text', text: 'Together with their families', x: 0.5, y: 0.15, fontSize: 26, color: '#E5E7EB', align: 'center', editable: true },
+              { id: 'in_title', type: 'text', text: 'Aarav & Diya', x: 0.5, y: 0.35, fontSize: 62, color: '#FFD700', weight: 'bold', align: 'center', editable: true },
+              { id: 'in_desc', type: 'text', text: 'Invite you to celebrate their union', x: 0.5, y: 0.48, fontSize: 24, color: '#FFFFFF', align: 'center', editable: true },
+              { id: 'in_date', type: 'text', text: 'Sunday, November 28, 2026', x: 0.5, y: 0.6, fontSize: 32, color: '#A7F3D0', weight: 'bold', align: 'center', editable: true },
+              { id: 'in_venue', type: 'text', text: 'Palace Gardens, New Delhi', x: 0.5, y: 0.72, fontSize: 26, color: '#FFFFFF', align: 'center', editable: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'invitation_bifold_01',
+        name: 'Classic Floral Bifold',
+        category: 'foldable',
+        subcategory: 'general',
+        categoryLabel: 'Foldable Cards',
+        emoji: '🌸',
+        tags: ['bifold', 'floral', 'classic', 'general', 'invitation', 'foldable'],
+        isPremium: false,
+        isFoldable: true,
+        foldType: 'bifold',
+        canvasGen: {
+          gradient: ['#fdf2f8', '#fbcfe8'],
+          text: 'Celebration',
+          textColor: '#be185d'
+        },
+        defaultLayers: [
+          { id: 'b_title', type: 'text', text: 'Save the Date', x: 0.5, y: 0.4, fontSize: 48, color: '#be185d', weight: 'bold', align: 'center', editable: true },
+          { id: 'b_sub', type: 'text', text: 'Double tap to open', x: 0.5, y: 0.55, fontSize: 20, color: '#86198f', align: 'center', editable: true }
+        ],
+        panels: [
+          {
+            id: 'front',
+            label: 'Front Cover',
+            canvasGen: { gradient: ['#fdf2f8', '#fbcfe8'] },
+            defaultLayers: [
+              { id: 'fc_title', type: 'text', text: 'An Invitation to', x: 0.5, y: 0.35, fontSize: 28, color: '#be185d', align: 'center', editable: true },
+              { id: 'fc_bold', type: 'text', text: 'Our New Home', x: 0.5, y: 0.5, fontSize: 44, color: '#be185d', weight: 'bold', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'inside',
+            label: 'Inside Page',
+            canvasGen: { gradient: ['#ffffff', '#fdf2f8'] },
+            defaultLayers: [
+              { id: 'ip_header', type: 'text', text: 'GRIHAPRAVESH INVITATION', x: 0.5, y: 0.15, fontSize: 22, color: '#be185d', weight: 'bold', align: 'center', editable: true },
+              { id: 'ip_title', type: 'text', text: 'We are moving!', x: 0.5, y: 0.3, fontSize: 48, color: '#be185d', weight: 'bold', align: 'center', editable: true },
+              { id: 'ip_desc', type: 'text', text: 'Please join us for dinner and drinks at our new house.', x: 0.5, y: 0.48, fontSize: 24, color: '#475569', align: 'center', editable: true },
+              { id: 'ip_date', type: 'text', text: 'October 15th, 2026 | 5:00 PM', x: 0.5, y: 0.65, fontSize: 28, color: '#db2777', weight: 'bold', align: 'center', editable: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'festival_popup_01',
+        name: 'Glow Diwali Pop-up',
+        category: 'foldable',
+        subcategory: 'diwali',
+        categoryLabel: 'Foldable Cards',
+        emoji: '🪔',
+        tags: ['diwali', 'popup', 'glow', 'festival', 'foldable'],
+        isPremium: true,
+        isFoldable: true,
+        foldType: 'popup',
+        canvasGen: {
+          gradient: ['#0f172a', '#1e1b4b'],
+          text: 'Happy Diwali',
+          textColor: '#f59e0b'
+        },
+        defaultLayers: [
+          { id: 'p_title', type: 'text', text: 'Shubh Deepavali', x: 0.5, y: 0.4, fontSize: 52, color: '#f59e0b', weight: 'bold', align: 'center', editable: true },
+          { id: 'p_sub', type: 'text', text: 'Click to open pop-up card', x: 0.5, y: 0.55, fontSize: 22, color: '#e2e8f0', align: 'center', editable: true }
+        ],
+        panels: [
+          {
+            id: 'base',
+            label: 'Card Base',
+            canvasGen: { gradient: ['#1e1b4b', '#311042'] },
+            defaultLayers: [
+              { id: 'cb_title', type: 'text', text: 'May lights guide you to peace', x: 0.5, y: 0.3, fontSize: 32, color: '#fbbf24', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'popup',
+            label: 'Popup Layer',
+            canvasGen: { gradient: ['#f59e0b', '#d97706'] },
+            defaultLayers: [
+              { id: 'pl_title', type: 'text', text: 'HAPPY DIWALI', x: 0.5, y: 0.45, fontSize: 64, color: '#ffffff', weight: 'bold', align: 'center', editable: true },
+              { id: 'pl_sub', type: 'text', text: 'Prosperity & Health', x: 0.5, y: 0.65, fontSize: 28, color: '#1e1b4b', weight: 'bold', align: 'center', editable: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'business_flip_01',
+        name: 'Executive Flip Card',
+        category: 'foldable',
+        subcategory: 'business',
+        categoryLabel: 'Foldable Cards',
+        emoji: '💼',
+        tags: ['flip', 'business', 'card', 'professional', 'foldable'],
+        isPremium: false,
+        isFoldable: true,
+        foldType: 'flip',
+        canvasGen: {
+          gradient: ['#0f172a', '#1e293b'],
+          text: 'Business Card',
+          textColor: '#38bdf8'
+        },
+        defaultLayers: [
+          { id: 'bc_title', type: 'text', text: 'Corporate ID Card', x: 0.5, y: 0.4, fontSize: 44, color: '#38bdf8', weight: 'bold', align: 'center', editable: true }
+        ],
+        panels: [
+          {
+            id: 'front',
+            label: 'Front Side',
+            canvasGen: { gradient: ['#0f172a', '#1e293b'] },
+            defaultLayers: [
+              { id: 'f_title', type: 'text', text: 'PosterBanao Tech', x: 0.5, y: 0.35, fontSize: 46, color: '#38bdf8', weight: 'bold', align: 'center', editable: true },
+              { id: 'f_desc', type: 'text', text: 'Premium PWA Development', x: 0.5, y: 0.55, fontSize: 22, color: '#94a3b8', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'back',
+            label: 'Back Side',
+            canvasGen: { gradient: ['#1e293b', '#0f172a'] },
+            defaultLayers: [
+              { id: 'b_name', type: 'text', text: 'Contact Us Today', x: 0.5, y: 0.3, fontSize: 34, color: '#38bdf8', weight: 'bold', align: 'center', editable: true },
+              { id: 'b_phone', type: 'text', text: '+91 9876543210', x: 0.5, y: 0.5, fontSize: 26, color: '#ffffff', align: 'center', editable: true },
+              { id: 'b_web', type: 'text', text: 'www.posterbanao.in', x: 0.5, y: 0.65, fontSize: 22, color: '#94a3b8', align: 'center', editable: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'birthday_trifold_01',
+        name: 'Jungle Safari Trifold',
+        category: 'foldable',
+        subcategory: 'birthday',
+        categoryLabel: 'Foldable Cards',
+        emoji: '🦁',
+        tags: ['trifold', 'birthday', 'kids', 'safari', 'party', 'foldable'],
+        isPremium: true,
+        isFoldable: true,
+        foldType: 'trifold',
+        canvasGen: {
+          gradient: ['#065f46', '#047857'],
+          text: 'Wild Birthday',
+          textColor: '#fbbf24'
+        },
+        defaultLayers: [
+          { id: 'tf_title', type: 'text', text: 'Jungle Safari Party', x: 0.5, y: 0.4, fontSize: 46, color: '#fbbf24', weight: 'bold', align: 'center', editable: true }
+        ],
+        panels: [
+          {
+            id: 'cover',
+            label: 'Front Cover',
+            canvasGen: { gradient: ['#065f46', '#047857'] },
+            defaultLayers: [
+              { id: 'c_title', type: 'text', text: 'You are Invited to', x: 0.5, y: 0.35, fontSize: 26, color: '#a7f3d0', align: 'center', editable: true },
+              { id: 'c_sub', type: 'text', text: 'A Wild Celebration', x: 0.5, y: 0.5, fontSize: 44, color: '#fbbf24', weight: 'bold', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'inside_left',
+            label: 'Left Flap',
+            canvasGen: { gradient: ['#047857', '#065f46'] },
+            defaultLayers: [
+              { id: 'il_title', type: 'text', text: 'First Birthday', x: 0.5, y: 0.3, fontSize: 32, color: '#fbbf24', weight: 'bold', align: 'center', editable: true },
+              { id: 'il_sub', type: 'text', text: 'Of Little Kian', x: 0.5, y: 0.45, fontSize: 24, color: '#ffffff', align: 'center', editable: true }
+            ]
+          },
+          {
+            id: 'inside_right',
+            label: 'Right Flap',
+            canvasGen: { gradient: ['#065f46', '#022c22'] },
+            defaultLayers: [
+              { id: 'ir_title', type: 'text', text: 'Wild Adventure', x: 0.5, y: 0.3, fontSize: 32, color: '#fbbf24', weight: 'bold', align: 'center', editable: true },
+              { id: 'ir_details', type: 'text', text: 'Oct 24 | Jungle Club', x: 0.5, y: 0.5, fontSize: 24, color: '#ffffff', align: 'center', editable: true }
+            ]
+          }
+        ]
+      }
+    ];
+  }
 
   function normalize(value) {
     return (value || '').toString().toLowerCase().trim();
   }
 
   function hasGalleryArtwork(template) {
-    return Boolean(template?.path || template?.isPhotoTemplate);
+    return Boolean(template?.path || template?.isPhotoTemplate || template?.isFoldable);
   }
 
   function galleryTemplates() {

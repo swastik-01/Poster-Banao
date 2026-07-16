@@ -307,17 +307,66 @@ const ProfileManager = (() => {
         return;
       }
 
-      // Validate file size (max 2MB)
-      const maxSize = 2 * 1024 * 1024;
+      // Validate file size (max 5MB raw, will be compressed)
+      const maxSize = 5 * 1024 * 1024;
       if (file.size > maxSize) {
-        reject(new Error('File too large. Maximum size is 2MB.'));
+        reject(new Error('File too large. Maximum size is 5MB.'));
         return;
       }
 
       const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
       reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onload = () => {
+        compressImage(reader.result, 800, 0.85)
+          .then(resolve)
+          .catch(() => resolve(reader.result)); // fallback to uncompressed
+      };
       reader.readAsDataURL(file);
+    });
+  }
+
+  /**
+   * Compress an image data URL to reduce storage size
+   * @param {string} dataURL - Source image data URL
+   * @param {number} maxDimension - Max width or height in pixels
+   * @param {number} quality - JPEG quality (0-1)
+   * @returns {Promise<string>} Compressed data URL
+   */
+  function compressImage(dataURL, maxDimension = 800, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+
+        // Only resize if larger than max dimension
+        if (width > maxDimension || height > maxDimension) {
+          const ratio = Math.min(maxDimension / width, maxDimension / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          // Use WebP if supported, otherwise JPEG
+          const compressed = canvas.toDataURL('image/webp', quality);
+          if (compressed.startsWith('data:image/webp')) {
+            resolve(compressed);
+          } else {
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          }
+        } catch (e) {
+          reject(e);
+        }
+      };
+      img.onerror = () => reject(new Error('Failed to load image for compression'));
+      img.src = dataURL;
     });
   }
 

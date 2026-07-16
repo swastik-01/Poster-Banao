@@ -4,9 +4,19 @@
    ============================================ */
 
 const CanvasEngine = (() => {
-  const CANVAS_SIZE = 1080;
+  let CANVAS_SIZE = 1080;
+  let CANVAS_WIDTH = 1080;
+  let CANVAS_HEIGHT = 1080;
   let currentCanvas = null;
   let currentCtx = null;
+  const stickerImageCache = new Map();
+
+  const ASPECT_PRESETS = {
+    '1:1': { width: 1080, height: 1080, label: 'Square' },
+    '9:16': { width: 1080, height: 1920, label: 'Story' },
+    '16:9': { width: 1920, height: 1080, label: 'Landscape' },
+    a4: { width: 1240, height: 1754, label: 'A4 Portrait' }
+  };
 
   /**
    * Initialize or get the canvas
@@ -16,7 +26,49 @@ const CanvasEngine = (() => {
       currentCanvas = document.getElementById('posterCanvas');
       currentCtx = currentCanvas.getContext('2d');
     }
+    refreshCanvasMetrics();
     return { canvas: currentCanvas, ctx: currentCtx };
+  }
+
+  function refreshCanvasMetrics() {
+    if (currentCanvas) {
+      CANVAS_WIDTH = currentCanvas.width;
+      CANVAS_HEIGHT = currentCanvas.height;
+      CANVAS_SIZE = Math.min(CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
+  }
+
+  function getCanvasDimensionsForAspect(aspectRatio = '1:1') {
+    return ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['1:1'];
+  }
+
+  function setCanvasSizeForAspect(aspectRatio = '1:1') {
+    const { canvas } = getCanvas();
+    const dimensions = getCanvasDimensionsForAspect(aspectRatio);
+    if (!canvas) return dimensions;
+
+    if (canvas.width !== dimensions.width || canvas.height !== dimensions.height) {
+      canvas.width = dimensions.width;
+      canvas.height = dimensions.height;
+      currentCtx = canvas.getContext('2d');
+    }
+
+    refreshCanvasMetrics();
+    return dimensions;
+  }
+
+  function layerPixelWidth(layer, fallback = 0.12) {
+    const value = clamp(layer?.width ?? fallback, 0, 1);
+    return layer?.type === 'shape' || layer?.scaleWithCanvas
+      ? CANVAS_WIDTH * value
+      : CANVAS_SIZE * value;
+  }
+
+  function layerPixelHeight(layer, fallback = 0.12) {
+    const value = clamp(layer?.height ?? layer?.width ?? fallback, 0, 1);
+    return layer?.type === 'shape' || layer?.scaleWithCanvas
+      ? CANVAS_HEIGHT * value
+      : CANVAS_SIZE * value;
   }
 
   /**
@@ -34,14 +86,27 @@ const CanvasEngine = (() => {
     });
   }
 
+  function svgToDataUrl(svg) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  async function loadStickerImage(layer) {
+    if (!layer?.svg) return null;
+    const key = layer.svg;
+    if (!stickerImageCache.has(key)) {
+      stickerImageCache.set(key, loadImage(svgToDataUrl(layer.svg)));
+    }
+    return stickerImageCache.get(key);
+  }
+
   /**
    * Generate a canvas-based template background (for templates without images)
    * @param {CanvasRenderingContext2D} ctx
    * @param {Object} config - canvasGen config from template
    */
   function generateCanvasBackground(ctx, config) {
-    const w = CANVAS_SIZE;
-    const h = CANVAS_SIZE;
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
 
     // Draw gradient background
     const gradient = ctx.createLinearGradient(0, 0, w, h);
@@ -252,8 +317,8 @@ const CanvasEngine = (() => {
     const motif = config.motif;
     if (!motif) return;
 
-    const w = CANVAS_SIZE;
-    const h = CANVAS_SIZE;
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
     const accent = config.accentColor || '#FFD166';
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
@@ -447,6 +512,9 @@ const CanvasEngine = (() => {
   }
 
   function cloneDesign(design) {
+    if (typeof structuredClone === 'function') {
+      try { return structuredClone(design); } catch {}
+    }
     return JSON.parse(JSON.stringify(design));
   }
 
@@ -464,6 +532,12 @@ const CanvasEngine = (() => {
     }
     if (next.type === 'text') {
       next.text = next.text ?? '';
+    }
+    if (next.type === 'sticker') {
+      next.stickerKind = next.stickerKind || (next.glyph ? 'emoji' : 'svg');
+      next.width = next.width ?? 0.2;
+      next.height = next.height ?? next.width;
+      next.opacity = next.opacity ?? 1;
     }
     return next;
   }
@@ -498,11 +572,41 @@ const CanvasEngine = (() => {
     };
   }
 
-  function createDefaultDesign(templateId, profile = {}) {
+  function createDefaultDesign(templateId, profile = {}, options = {}) {
     const template = TemplateRegistry.getById(templateId);
     if (!template) throw new Error('Template not found');
 
+    if (template.isFoldable) {
+      const design = {
+        id: `design_${Date.now()}`,
+        templateId,
+        title: template.name,
+        aspectRatio: '1:1',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        isFoldable: true,
+        foldType: template.foldType,
+        activePanelId: template.panels[0].id,
+        panels: template.panels.map(panel => {
+          const layers = [];
+          if (panel.defaultLayers) {
+            layers.push(...panel.defaultLayers.map(normalizeTemplateLayer));
+          }
+          return {
+            id: panel.id,
+            label: panel.label,
+            canvasGen: panel.canvasGen,
+            layers
+          };
+        })
+      };
+      design.layers = design.panels[0].layers;
+      design.canvasGen = design.panels[0].canvasGen;
+      return design;
+    }
+
     const config = template.overlayConfig || {};
+    const aspectRatio = ASPECT_PRESETS[options.aspectRatio] ? options.aspectRatio : '1:1';
     const brandDefaults = profileBrandDefaults(profile);
     const brandShow = {
       logo: Boolean(brandDefaults.show.logo),
@@ -515,6 +619,7 @@ const CanvasEngine = (() => {
       id: `design_${Date.now()}`,
       templateId,
       title: template.name,
+      aspectRatio,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       animation: defaultAnimationForTemplate(template),
@@ -641,15 +746,33 @@ const CanvasEngine = (() => {
     });
 
     if (template.isCustomStarter) {
+      const isStory = aspectRatio === '9:16';
+      const isLandscape = aspectRatio === '16:9';
+      const photoSlot = isStory
+        ? { x: 0.16, y: 0.48, width: 0.68, height: 0.38 }
+        : isLandscape
+          ? { x: 0.56, y: 0.26, width: 0.34, height: 0.42 }
+          : { x: 0.28, y: 0.52, width: 0.44, height: 0.26 };
+      const titleLayout = isStory
+        ? { x: 0.5, y: 0.22, maxWidth: 0.82, fontSize: 78, align: 'center' }
+        : isLandscape
+          ? { x: 0.08, y: 0.26, maxWidth: 0.42, fontSize: 68, align: 'left' }
+          : { x: 0.5, y: 0.34, maxWidth: 0.82, fontSize: 70, align: 'center' };
+      const subtitleLayout = isStory
+        ? { x: 0.5, y: 0.31, maxWidth: 0.78, fontSize: 32, align: 'center' }
+        : isLandscape
+          ? { x: 0.08, y: 0.44, maxWidth: 0.42, fontSize: 30, align: 'left' }
+          : { x: 0.5, y: 0.44, maxWidth: 0.8, fontSize: 30, align: 'center' };
+
       design.layers.splice(1, 0,
         {
           id: 'custom_photo',
           label: 'Photo',
           type: 'image',
-          x: 0.28,
-          y: 0.52,
-          width: 0.44,
-          height: 0.26,
+          x: photoSlot.x,
+          y: photoSlot.y,
+          width: photoSlot.width,
+          height: photoSlot.height,
           shape: 'rect',
           mask: 'rounded',
           fit: 'cover',
@@ -669,14 +792,14 @@ const CanvasEngine = (() => {
           label: 'Main Title',
           type: 'text',
           text: 'Your Event Title',
-          x: 0.5,
-          y: 0.34,
-          maxWidth: 0.82,
-          fontSize: 70,
+          x: titleLayout.x,
+          y: titleLayout.y,
+          maxWidth: titleLayout.maxWidth,
+          fontSize: titleLayout.fontSize,
           weight: 'bold',
           fontFamily: '"Outfit", "Arial", sans-serif',
           color: '#FFFFFF',
-          align: 'center',
+          align: titleLayout.align,
           baseline: 'middle',
           editable: true
         },
@@ -685,14 +808,14 @@ const CanvasEngine = (() => {
           label: 'Subtitle',
           type: 'text',
           text: 'Add date, venue, offer or message',
-          x: 0.5,
-          y: 0.44,
-          maxWidth: 0.8,
-          fontSize: 30,
+          x: subtitleLayout.x,
+          y: subtitleLayout.y,
+          maxWidth: subtitleLayout.maxWidth,
+          fontSize: subtitleLayout.fontSize,
           weight: '500',
           fontFamily: '"Poppins", "Arial", sans-serif',
           color: '#D1FAE5',
-          align: 'center',
+          align: subtitleLayout.align,
           baseline: 'middle',
           editable: true
         }
@@ -857,18 +980,25 @@ const CanvasEngine = (() => {
 
   function drawTemplateImageBackground(ctx, image, style = {}) {
     const rotation = layerRotation(style);
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
+
     if (!rotation) {
-      ctx.drawImage(image, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const scale = Math.max(w / image.width, h / image.height);
+      const drawW = image.width * scale;
+      const drawH = image.height * scale;
+      ctx.drawImage(image, (w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
       return;
     }
 
-    const coverSize = CANVAS_SIZE * (Math.abs(Math.cos(rotation)) + Math.abs(Math.sin(rotation)));
-    const scale = Math.max(coverSize / image.width, coverSize / image.height);
+    const coverW = w * Math.abs(Math.cos(rotation)) + h * Math.abs(Math.sin(rotation));
+    const coverH = w * Math.abs(Math.sin(rotation)) + h * Math.abs(Math.cos(rotation));
+    const scale = Math.max(coverW / image.width, coverH / image.height);
     const drawW = image.width * scale;
     const drawH = image.height * scale;
 
     ctx.save();
-    ctx.translate(CANVAS_SIZE / 2, CANVAS_SIZE / 2);
+    ctx.translate(w / 2, h / 2);
     ctx.rotate(rotation);
     ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
@@ -881,8 +1011,8 @@ const CanvasEngine = (() => {
     ctx.save();
     const align = layer.align || 'left';
     const baseline = layer.baseline || 'middle';
-    const anchorX = CANVAS_SIZE * layer.x;
-    const anchorY = CANVAS_SIZE * layer.y;
+    const anchorX = CANVAS_WIDTH * layer.x;
+    const anchorY = CANVAS_HEIGHT * layer.y;
     ctx.textAlign = align;
     ctx.textBaseline = baseline;
     ctx.shadowColor = layer.shadowColor || 'rgba(0, 0, 0, 0.45)';
@@ -893,7 +1023,7 @@ const CanvasEngine = (() => {
     const style = layer.style ? `${layer.style} ` : '';
     const weight = layer.weight || '400';
     const family = layer.fontFamily || '"Poppins", "Arial", sans-serif';
-    const maxWidth = CANVAS_SIZE * (layer.maxWidth || 0.7);
+    const maxWidth = CANVAS_WIDTH * (layer.maxWidth || 0.7);
 
     ctx.font = `${style}${weight} ${fontSize}px ${family}`;
     while (ctx.measureText(text).width > maxWidth && fontSize > 10) {
@@ -1042,10 +1172,10 @@ const CanvasEngine = (() => {
   }
 
   function drawImageLayer(ctx, layer, image, profile) {
-    let x = CANVAS_SIZE * layer.x;
-    let y = CANVAS_SIZE * layer.y;
-    const width = CANVAS_SIZE * layer.width;
-    const height = CANVAS_SIZE * layer.height;
+    let x = CANVAS_WIDTH * layer.x;
+    let y = CANVAS_HEIGHT * layer.y;
+    const width = layerPixelWidth(layer);
+    const height = layerPixelHeight(layer);
     const padding = CANVAS_SIZE * (layer.padding || 0);
     const mask = layer.mask || layer.shape || 'rect';
     const frameColor = layer.frameColor || layer.borderColor;
@@ -1094,10 +1224,10 @@ const CanvasEngine = (() => {
   }
 
   function drawShapeLayer(ctx, layer) {
-    let x = CANVAS_SIZE * (layer.x || 0);
-    let y = CANVAS_SIZE * (layer.y || 0);
-    const width = CANVAS_SIZE * (layer.width || 1);
-    const height = CANVAS_SIZE * (layer.height || 1);
+    let x = CANVAS_WIDTH * (layer.x || 0);
+    let y = CANVAS_HEIGHT * (layer.y || 0);
+    const width = layerPixelWidth(layer, 1);
+    const height = layerPixelHeight(layer, 1);
 
     ctx.save();
     const rotation = layerRotation(layer);
@@ -1124,19 +1254,56 @@ const CanvasEngine = (() => {
     ctx.restore();
   }
 
+  function drawStickerLayer(ctx, layer, image) {
+    let x = CANVAS_WIDTH * (layer.x || 0);
+    let y = CANVAS_HEIGHT * (layer.y || 0);
+    const width = layerPixelWidth(layer, 0.2);
+    const height = layerPixelHeight(layer, 0.2);
+
+    ctx.save();
+    const rotation = layerRotation(layer);
+    if (rotation) {
+      ctx.translate(x + width / 2, y + height / 2);
+      ctx.rotate(rotation);
+      x = -width / 2;
+      y = -height / 2;
+    }
+
+    if (image) {
+      ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.22)';
+      ctx.shadowBlur = layer.shadowBlur ?? Math.max(8, CANVAS_SIZE * 0.01);
+      ctx.shadowOffsetY = layer.shadowOffsetY ?? Math.max(2, CANVAS_SIZE * 0.003);
+      ctx.drawImage(image, x, y, width, height);
+      ctx.restore();
+      return;
+    }
+
+    if (layer.glyph) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${Math.max(18, Math.min(width, height) * 0.78)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.3)';
+      ctx.shadowBlur = layer.shadowBlur ?? Math.max(8, CANVAS_SIZE * 0.012);
+      ctx.shadowOffsetY = layer.shadowOffsetY ?? Math.max(2, CANVAS_SIZE * 0.004);
+      ctx.fillText(layer.glyph, x + width / 2, y + height / 2);
+    }
+
+    ctx.restore();
+  }
+
   function measureTextBounds(layer, profile) {
     const text = layerText(layer, profile);
     if (!text) return null;
 
     const canvas = document.createElement('canvas');
-    canvas.width = CANVAS_SIZE;
-    canvas.height = CANVAS_SIZE;
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = CANVAS_HEIGHT;
     const ctx = canvas.getContext('2d');
     let fontSize = layer.fontSize || 24;
     const style = layer.style ? `${layer.style} ` : '';
     const weight = layer.weight || '400';
     const family = layer.fontFamily || '"Poppins", "Arial", sans-serif';
-    const maxWidth = CANVAS_SIZE * (layer.maxWidth || 0.7);
+    const maxWidth = CANVAS_WIDTH * (layer.maxWidth || 0.7);
 
     ctx.font = `${style}${weight} ${fontSize}px ${family}`;
     while (ctx.measureText(text).width > maxWidth && fontSize > 10) {
@@ -1146,8 +1313,8 @@ const CanvasEngine = (() => {
 
     const width = Math.min(ctx.measureText(text).width, maxWidth);
     const height = fontSize * 1.28;
-    let x = CANVAS_SIZE * (layer.x || 0);
-    let y = CANVAS_SIZE * (layer.y || 0);
+    let x = CANVAS_WIDTH * (layer.x || 0);
+    let y = CANVAS_HEIGHT * (layer.y || 0);
 
     if ((layer.align || 'left') === 'center') x -= width / 2;
     if ((layer.align || 'left') === 'right') x -= width;
@@ -1158,22 +1325,22 @@ const CanvasEngine = (() => {
 
     const pad = Math.max(10, fontSize * 0.22);
     return {
-      x: clamp((x - pad) / CANVAS_SIZE, 0, 1),
-      y: clamp((y - pad) / CANVAS_SIZE, 0, 1),
-      width: clamp((width + pad * 2) / CANVAS_SIZE, 0.02, 1),
-      height: clamp((height + pad * 2) / CANVAS_SIZE, 0.02, 1)
+      x: clamp((x - pad) / CANVAS_WIDTH, 0, 1),
+      y: clamp((y - pad) / CANVAS_HEIGHT, 0, 1),
+      width: clamp((width + pad * 2) / CANVAS_WIDTH, 0.02, 1),
+      height: clamp((height + pad * 2) / CANVAS_HEIGHT, 0.02, 1)
     };
   }
 
   function getLayerBounds(layer, profile = {}) {
     if (!layer || layer.hidden) return null;
 
-    if (layer.type === 'image' || layer.type === 'shape') {
+    if (layer.type === 'image' || layer.type === 'shape' || layer.type === 'sticker') {
       return {
         x: clamp(layer.x || 0, 0, 1),
         y: clamp(layer.y || 0, 0, 1),
-        width: clamp(layer.width || 0.12, 0.02, 1),
-        height: clamp(layer.height || layer.width || 0.12, 0.02, 1)
+        width: clamp(layerPixelWidth(layer) / CANVAS_WIDTH, 0.02, 1),
+        height: clamp(layerPixelHeight(layer) / CANVAS_HEIGHT, 0.02, 1)
       };
     }
 
@@ -1187,6 +1354,8 @@ const CanvasEngine = (() => {
   async function renderDesignLayers(ctx, design, profile) {
     const imageLayers = design.layers.filter(layer => layer.type === 'image');
     const imageMap = {};
+    const stickerLayers = design.layers.filter(layer => layer.type === 'sticker' && layer.svg);
+    const stickerMap = {};
 
     for (const layer of imageLayers) {
       const src = layer.role ? profile[layer.role] : layer.src;
@@ -1198,11 +1367,25 @@ const CanvasEngine = (() => {
       }
     }
 
+    for (const layer of stickerLayers) {
+      try {
+        stickerMap[layer.id] = await loadStickerImage(layer);
+      } catch (e) {
+        console.warn('Sticker image failed:', e);
+      }
+    }
+
     for (const layer of design.layers) {
       if (layer.hidden) continue;
+      const prevAlpha = ctx.globalAlpha;
+      if (typeof layer.opacity === 'number') {
+        ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, layer.opacity));
+      }
       if (layer.type === 'shape') drawShapeLayer(ctx, layer);
       if (layer.type === 'image') drawImageLayer(ctx, layer, imageMap[layer.id], profile);
+      if (layer.type === 'sticker') drawStickerLayer(ctx, layer, stickerMap[layer.id]);
       if (layer.type === 'text') drawTextLayer(ctx, layer, profile);
+      ctx.globalAlpha = prevAlpha;
     }
   }
 
@@ -1519,8 +1702,8 @@ const CanvasEngine = (() => {
    * @param {HTMLImageElement|null} logoImg - Loaded logo image
    */
   function drawBusinessOverlay(ctx, profile, config, logoImg) {
-    const w = CANVAS_SIZE;
-    const h = CANVAS_SIZE;
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
 
     // Draw semi-transparent banner background
     const bannerY = h * config.bannerY;
@@ -1563,7 +1746,7 @@ const CanvasEngine = (() => {
     if (logoImg) {
       const logoX = w * config.logoX;
       const logoY = h * config.logoY;
-      const logoSize = w * config.logoSize;
+      const logoSize = CANVAS_SIZE * config.logoSize;
 
       // Logo background circle
       ctx.save();
@@ -1671,8 +1854,8 @@ const CanvasEngine = (() => {
    * @param {CanvasRenderingContext2D} ctx
    */
   function drawWatermark(ctx) {
-    const w = CANVAS_SIZE;
-    const h = CANVAS_SIZE;
+    const w = CANVAS_WIDTH;
+    const h = CANVAS_HEIGHT;
 
     ctx.save();
 
@@ -1717,8 +1900,12 @@ const CanvasEngine = (() => {
     const template = TemplateRegistry.getById(templateId);
     if (!template) throw new Error('Template not found');
 
+    if (options.design?.aspectRatio) {
+      setCanvasSizeForAspect(options.design.aspectRatio);
+    }
+
     const { canvas, ctx } = getCanvas();
-    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     // Step 1: Draw background
     if (template.path) {
@@ -1731,7 +1918,7 @@ const CanvasEngine = (() => {
         drawTemplateImageBackground(ctx, bgImg, options.design?.photoStyle || {});
         ctx.filter = 'none';
         if (options.design?.photoStyle) {
-          drawPhotoAdjustmentOverlay(ctx, 0, 0, CANVAS_SIZE, CANVAS_SIZE, options.design.photoStyle);
+          drawPhotoAdjustmentOverlay(ctx, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT, options.design.photoStyle);
         }
         ctx.restore();
       } catch (e) {
@@ -1767,6 +1954,78 @@ const CanvasEngine = (() => {
     // Step 4: Draw watermark if needed
     if (options.withWatermark !== false) {
       drawWatermark(ctx);
+    }
+
+    // Draw alignment guidelines if set in editor
+    if (options.design && options.design.guidelines) {
+      const g = options.design.guidelines;
+      ctx.save();
+      ctx.strokeStyle = '#D946EF'; // Neon Magenta guide color
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.shadowColor = 'rgba(217, 70, 239, 0.5)';
+      ctx.shadowBlur = 6;
+
+      if (Array.isArray(g.vLines)) {
+        g.vLines.forEach(x => {
+          const px = x * CANVAS_WIDTH;
+          ctx.beginPath();
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, CANVAS_HEIGHT);
+          ctx.stroke();
+        });
+      }
+
+      if (Array.isArray(g.hLines)) {
+        g.hLines.forEach(y => {
+          const py = y * CANVAS_HEIGHT;
+          ctx.beginPath();
+          ctx.moveTo(0, py);
+          ctx.lineTo(CANVAS_WIDTH, py);
+          ctx.stroke();
+        });
+      }
+      ctx.restore();
+    }
+
+    // Draw grid overlay if enabled in editor
+    if (options.design && options.design.showGrid) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 200, 220, 0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 6]);
+
+      // Rule of thirds (3x3 grid)
+      for (let i = 1; i <= 2; i++) {
+        const vx = (CANVAS_WIDTH / 3) * i;
+        ctx.beginPath();
+        ctx.moveTo(vx, 0);
+        ctx.lineTo(vx, CANVAS_HEIGHT);
+        ctx.stroke();
+
+        const hy = (CANVAS_HEIGHT / 3) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, hy);
+        ctx.lineTo(CANVAS_WIDTH, hy);
+        ctx.stroke();
+      }
+
+      // Center crosshair
+      ctx.strokeStyle = 'rgba(255, 107, 44, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      const cx = CANVAS_WIDTH / 2;
+      const cy = CANVAS_HEIGHT / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, 0);
+      ctx.lineTo(cx, CANVAS_HEIGHT);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(CANVAS_WIDTH, cy);
+      ctx.stroke();
+
+      ctx.restore();
     }
 
     return canvas;
@@ -1880,6 +2139,8 @@ const CanvasEngine = (() => {
     drawAnimatedFrame,
     loadImage,
     getLayerBounds,
+    getCanvasDimensionsForAspect,
+    setCanvasSizeForAspect,
     CANVAS_SIZE
   };
 })();

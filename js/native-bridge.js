@@ -22,6 +22,24 @@ const NativeBridge = (() => {
 
   const safeFilePart = PBUtils.safeFilePart;
 
+  function safeFilename(value, fallback = 'poster') {
+    const raw = (value || fallback).toString().trim() || fallback;
+    const normalized = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    const parts = normalized.split('.');
+    const extension = parts.length > 1
+      ? parts.pop().replace(/[^a-zA-Z0-9]+/g, '').substring(0, 8).toLowerCase()
+      : '';
+    const base = (parts.join('.') || fallback)
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/[^a-zA-Z0-9._ -]+/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^[._ -]+|[._ -]+$/g, '')
+      .substring(0, 72) || fallback;
+
+    return extension ? `${base}.${extension}` : base;
+  }
+
   function filenameFor(templateId, shopName) {
     const template = TemplateRegistry.getById(templateId);
     const templateName = safeFilePart(template?.name, templateId || 'poster');
@@ -116,13 +134,30 @@ const NativeBridge = (() => {
     return true;
   }
 
+  async function saveBlob(blob, filename, options = {}) {
+    if (!isAvailable() || !blob) return false;
+
+    const directory = options.directory || 'DOCUMENTS';
+    const folder = (options.folder || 'PosterBanao')
+      .toString()
+      .replace(/[\\:*?"<>|]+/g, '_')
+      .replace(/^\/+|\/+$/g, '') || 'PosterBanao';
+    const path = options.path || `${folder}/${safeFilename(filename, `poster_${Date.now()}`)}`;
+
+    await writeBlob({
+      blob,
+      directory,
+      path
+    });
+
+    return true;
+  }
+
   async function shareBlob(blob, filename, options = {}) {
     if (!isAvailable()) return false;
 
-    const safeName = safeFilePart(filename, `invite_${Date.now()}`);
-    const extension = filename?.toLowerCase().endsWith('.mp4') ? '.mp4' :
-      filename?.toLowerCase().endsWith('.webm') ? '.webm' : '';
-    const path = `share_${Date.now()}_${safeName}${safeName.endsWith(extension) ? '' : extension}`;
+    const safeName = safeFilename(filename, `invite_${Date.now()}`);
+    const path = `share_${Date.now()}_${safeName}`;
     const file = await writeBlob({
       blob,
       directory: 'CACHE',
@@ -143,6 +178,7 @@ const NativeBridge = (() => {
     isAvailable,
     downloadPoster,
     sharePoster,
+    saveBlob,
     shareBlob
   };
 })();

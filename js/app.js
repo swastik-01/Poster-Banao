@@ -3,6 +3,26 @@
    Screen routing, event handling, and orchestration
    ============================================ */
 
+/* --- Global Error Boundary --- */
+window.addEventListener('error', (event) => {
+  console.error('[PosterBanao] Uncaught error:', event.error || event.message);
+  try {
+    if (typeof App !== 'undefined' && App.showToast) {
+      App.showToast('Something went wrong. Please try again.', 'error', 4000);
+    }
+  } catch {}
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('[PosterBanao] Unhandled promise rejection:', event.reason);
+  try {
+    if (typeof App !== 'undefined' && App.showToast) {
+      App.showToast('An operation failed. Please try again.', 'error', 4000);
+    }
+  } catch {}
+  event.preventDefault(); // Prevent default browser error logging
+});
+
 const App = (() => {
   // State
   let currentScreen = 'welcome';
@@ -31,6 +51,20 @@ const App = (() => {
   let isEditing = false; // editing existing profile vs new setup
   let displayNameTouched = false;
   let backNavigationBound = false;
+  let hasUnsavedChanges = false;
+  let previewingTemplateId = null;
+  let previewingSavedId = null;
+  let lastCanvasTapAt = 0;
+  let canvasZoom = 1;
+  let pendingCustomAspectRatio = null;
+  let currentStickerCategory = 'featured';
+  let stickerSearchQuery = '';
+  let aiTextSuggestions = [];
+  let exportOptions = {
+    format: 'png',
+    quality: 0.92,
+    sizePreset: 'original'
+  };
   const SAVED_DESIGNS_KEY = 'posterbanao_saved_designs';
   const EDITOR_SHEET_STATES = ['collapsed', 'half', 'expanded'];
   const CORE_LAYER_IDS = new Set(['business_banner', 'logo', 'business_name', 'phone', 'tagline', 'address']);
@@ -107,17 +141,24 @@ const App = (() => {
     step: 1,
     majorEvery: 5
   };
-  const STICKER_PRESETS = [
-    { label: 'WhatsApp', text: 'WhatsApp', color: '#FFFFFF', background: '#16A34A' },
-    { label: 'Call Now', text: 'Call Now', color: '#FFFFFF', background: '#2563EB' },
-    { label: 'Offer', text: 'Special Offer', color: '#111827', background: '#FDE047' },
-    { label: 'New Arrival', text: 'New Arrival', color: '#FFFFFF', background: '#E11D48' },
-    { label: 'Limited Time', text: 'Limited Time', color: '#FFFFFF', background: '#7C3AED' },
-    { label: 'Location', text: 'Visit Store', color: '#FFFFFF', background: '#0F766E' },
-    { label: 'Rating', text: '5 Star Rated', color: '#111827', background: '#FBBF24' },
-    { label: 'Price Tag', text: 'Best Price', color: '#FFFFFF', background: '#EA580C' },
-    { label: 'Arrow', text: 'Book Today', color: '#FFFFFF', background: '#111827' }
+  const QUICK_STICKER_IDS = [
+    'badge_whatsapp_order',
+    'badge_limited_offer',
+    'shape_gold_seal',
+    'decor_rangoli_round',
+    'arrow_curved_right',
+    'social_location'
   ];
+  const EXPORT_FORMAT_LABELS = {
+    png: 'PNG',
+    jpeg: 'JPEG',
+    webp: 'WebP'
+  };
+  const EXPORT_SIZE_LABELS = {
+    original: 'Original HD',
+    whatsapp: 'WhatsApp optimized',
+    instagram: 'Instagram ready'
+  };
 
   // Onboarding steps
   const onboardingSteps = [
@@ -247,9 +288,39 @@ const App = (() => {
       target.style.animation = '';
     }
 
+    const appContainer = document.getElementById('appContainer');
+    appContainer?.classList.toggle('is-editor-mode', screen === 'editor');
+
     // Show/hide header
     const header = document.getElementById('appHeader');
-    header.style.display = (screen === 'gallery' || screen === 'editor') ? 'flex' : 'none';
+    if (header) header.style.display = screen === 'gallery' ? 'flex' : 'none';
+
+    // Show/hide bottom navigation
+    const bottomNav = document.getElementById('bottomNav');
+    if (bottomNav) {
+      const showNav = screen === 'gallery' || screen === 'profile';
+      bottomNav.style.display = showNav ? 'flex' : 'none';
+      if (showNav) {
+        bottomNav.querySelectorAll('.bottom-nav-item').forEach(item => {
+          item.classList.remove('active');
+          if (screen === 'profile') {
+            if (item.dataset.nav === 'profile') {
+              item.classList.add('active');
+            }
+          } else if (screen === 'gallery') {
+            if (currentCategory === 'saved') {
+              if (item.dataset.nav === 'saved') {
+                item.classList.add('active');
+              }
+            } else {
+              if (item.dataset.nav === 'gallery') {
+                item.classList.add('active');
+              }
+            }
+          }
+        });
+      }
+    }
 
     currentScreen = screen;
 
@@ -318,6 +389,14 @@ const App = (() => {
   }
 
   function handleBrowserPopState(e) {
+    if (currentScreen === 'editor' && hasUnsavedChanges) {
+      const dialog = document.getElementById('unsavedDialogOverlay');
+      if (dialog) {
+        dialog.classList.add('active');
+        window.history.pushState({ posterbanaoRoute: true, screen: 'editor' }, '', '#editor');
+        return;
+      }
+    }
     const screen = e.state?.posterbanaoRoute ? e.state.screen : fallbackBackTarget();
     if (!screen || screen === currentScreen) return;
     navigateTo(screen, { fromHistory: true });
@@ -354,20 +433,20 @@ const App = (() => {
     const toast = document.createElement('div');
 
     const icons = {
-      success: 'OK',
-      error: '!',
-      info: 'i'
+      success: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+      error: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/><circle cx="12" cy="12" r="10"/></svg>`,
+      info: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`
     };
 
     toast.className = `toast toast-${type}`;
-    
+
     const iconSpan = document.createElement('span');
     iconSpan.className = 'toast-icon';
-    iconSpan.textContent = icons[type] || 'i';
-    
+    iconSpan.innerHTML = icons[type] || icons.info;
+
     const textSpan = document.createElement('span');
     textSpan.textContent = message;
-    
+
     toast.appendChild(iconSpan);
     toast.appendChild(textSpan);
     container.appendChild(toast);
@@ -408,10 +487,35 @@ const App = (() => {
     // --- Gallery ---
     document.getElementById('categoryPills').addEventListener('click', handleCategoryFilter);
     document.getElementById('mediaTypePills').addEventListener('click', handleMediaTypeFilter);
-    document.getElementById('templateGrid').addEventListener('click', handleTemplateSelect);
-    document.getElementById('templateGrid').addEventListener('keydown', handleTemplateKeydown);
+    document.getElementById('templateGrid').addEventListener('click', (e) => {
+      const card = e.target.closest('.template-card');
+      if (!card) return;
+      const templateId = card.dataset.templateId;
+      if (templateId) showTemplatePreview(templateId, card.dataset.savedId || null);
+    });
+
+    document.getElementById('recentDesignsCarousel').addEventListener('click', (e) => {
+      const card = e.target.closest('.recent-card');
+      if (!card) return;
+      const templateId = card.dataset.templateId;
+      if (templateId) showTemplatePreview(templateId, card.dataset.savedId || null);
+    });
+    document.getElementById('templateGrid').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('.template-card');
+      if (!card) return;
+      e.preventDefault();
+      const templateId = card.dataset.templateId;
+      if (templateId) showTemplatePreview(templateId, card.dataset.savedId || null);
+    });
     document.getElementById('inputTemplateSearch').addEventListener('input', handleTemplateSearch);
-    document.getElementById('btnCreateCustom').addEventListener('click', () => selectTemplate('custom_blank_01'));
+    document.getElementById('btnCreateCustom').addEventListener('click', showAspectRatioModal);
+    document.getElementById('btnCancelAspectSelect').addEventListener('click', hideAspectRatioModal);
+    document.querySelectorAll('.aspect-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        createCustomDesign(btn.dataset.aspect);
+      });
+    });
 
     // Header edit profile
     document.getElementById('btnEditProfile').addEventListener('click', () => {
@@ -419,9 +523,61 @@ const App = (() => {
       navigateTo('profile');
     });
 
+    // --- Bottom Navigation ---
+    document.getElementById('bottomNav').addEventListener('click', (e) => {
+      const item = e.target.closest('.bottom-nav-item');
+      if (!item) return;
+      const navTarget = item.dataset.nav;
+      if (navTarget === 'gallery') {
+        currentCategory = 'all';
+        navigateTo('gallery');
+        loadGallery('all');
+      } else if (navTarget === 'create') {
+        showAspectRatioModal();
+      } else if (navTarget === 'saved') {
+        currentCategory = 'saved';
+        navigateTo('gallery');
+        loadGallery('saved');
+      } else if (navTarget === 'profile') {
+        isEditing = true;
+        navigateTo('profile');
+      }
+    });
+
+    // --- Template Preview Modal ---
+    document.getElementById('btnClosePreview').addEventListener('click', hideTemplatePreview);
+    document.getElementById('btnUseTemplate').addEventListener('click', () => {
+      if (previewingTemplateId) {
+        selectTemplate(previewingTemplateId, previewingSavedId);
+      }
+      hideTemplatePreview();
+    });
+    document.getElementById('btnToggleFavorite').addEventListener('click', () => {
+      if (previewingTemplateId) {
+        toggleFavorite(previewingTemplateId);
+        // Sync favorite button class state
+        const btnToggleFav = document.getElementById('btnToggleFavorite');
+        if (btnToggleFav) {
+          btnToggleFav.classList.toggle('is-favorite', isFavorite(previewingTemplateId));
+        }
+      }
+    });
+
+    // --- Unsaved Changes Dialog ---
+    document.getElementById('btnStayEditing').addEventListener('click', () => {
+      const dialog = document.getElementById('unsavedDialogOverlay');
+      if (dialog) dialog.classList.remove('active');
+    });
+    document.getElementById('btnDiscardChanges').addEventListener('click', () => {
+      const dialog = document.getElementById('unsavedDialogOverlay');
+      if (dialog) dialog.classList.remove('active');
+      hasUnsavedChanges = false;
+      navigateTo('gallery', { replaceCurrent: true });
+    });
+
     // --- Editor ---
     document.getElementById('btnBackToGallery').addEventListener('click', () => {
-      navigateTo('gallery', { replaceCurrent: true });
+      handleBackToGallery();
     });
 
     document.getElementById('btnDownloadHD').addEventListener('click', handleHDDownload);
@@ -429,7 +585,8 @@ const App = (() => {
     document.getElementById('editorTabbar').addEventListener('click', handleEditorTabClick);
     document.getElementById('editorSheetHandle').addEventListener('pointerdown', handleEditorSheetPointerDown);
     document.getElementById('editorSheetHandle').addEventListener('keydown', handleEditorSheetKeydown);
-    document.getElementById('brandPresetGrid').addEventListener('click', handleBrandPresetClick);
+    bind('brandPresetGrid', 'click', handleBrandPresetClick);
+    bind('selectBrandPreset', 'change', handleBrandPresetChange);
     document.getElementById('btnApplyProfileBrand').addEventListener('click', () => {
       pushEditorHistory();
       applyProfileBrandDefaultsToCurrentDesign(true, true);
@@ -440,18 +597,53 @@ const App = (() => {
     document.getElementById('selectBrandLogoShape').addEventListener('change', handleBrandInput);
     document.getElementById('btnResetBrandText').addEventListener('click', handleBrandResetText);
     document.getElementById('btnAddTextLayer').addEventListener('click', handleAddTextLayer);
+    bind('btnGenerateTextSuggestions', 'click', handleGenerateTextSuggestions);
+    bind('aiTextSuggestions', 'click', handleAITextSuggestionClick);
     document.getElementById('btnAddImageLayer').addEventListener('click', handleAddImageLayer);
     document.getElementById('btnFillSlot').addEventListener('click', handleFillSelectedSlot);
     document.getElementById('btnDeleteLayer').addEventListener('click', handleDeleteLayer);
+    document.getElementById('btnDuplicateLayer').addEventListener('click', handleDuplicateLayer);
+    document.getElementById('btnMoveLayerUp').addEventListener('click', handleMoveLayerUp);
+    document.getElementById('btnMoveLayerDown').addEventListener('click', handleMoveLayerDown);
+    document.getElementById('layerPills').addEventListener('click', (e) => {
+      const item = e.target.closest('.layer-list-item');
+      if (!item) return;
+      selectedLayerId = item.dataset.layerId;
+      renderLayerPills();
+      syncLayerControls();
+      syncBrandControls();
+      syncPhotoToolControls();
+      syncCanvasSelectionOverlay();
+    });
+
+    // --- Canvas Viewport Zoom ---
+    document.getElementById('btnZoomIn').addEventListener('click', () => updateCanvasZoom(0.25));
+    document.getElementById('btnZoomOut').addEventListener('click', () => updateCanvasZoom(-0.25));
+    document.getElementById('btnZoomReset').addEventListener('click', resetCanvasZoom);
+    bind('btnToggleGrid', 'click', handleToggleGrid);
     document.getElementById('inputLayerText').addEventListener('input', handleLayerInput);
     document.getElementById('inputLayerImage').addEventListener('change', handleLayerImageUpload);
     bind('inputLayerSpace', 'input', handleLayerInput);
     bind('inputLayerCropZoom', 'input', handleLayerInput);
+    document.getElementById('inputLayerFontSize').addEventListener('input', handleLayerInput);
+    document.querySelectorAll('[data-layer-opacity-input]').forEach((input) => {
+      input.addEventListener('input', handleLayerInput);
+    });
     document.getElementById('inputLayerColor').addEventListener('input', handleLayerInput);
+    bind('colorPickerGrid', 'click', handleColorSwatchClick);
     bind('textFontRail', 'click', handleTextFontClick);
     bind('textStyleRail', 'click', handleTextStyleClick);
     bind('textColorRail', 'click', handleTextColorClick);
     bind('stickerRail', 'click', handleStickerClick);
+    bind('btnOpenStickerPicker', 'click', showStickerPicker);
+    bind('btnCloseStickerPicker', 'click', hideStickerPicker);
+    bind('stickerCategoryTabs', 'click', handleStickerCategoryClick);
+    bind('stickerPickerSearch', 'input', handleStickerPickerSearch);
+    bind('stickerGrid', 'click', handleStickerGridClick);
+    bind('stickerGrid', 'keydown', handleStickerGridKeydown);
+    bind('stickerPickerOverlay', 'click', (e) => {
+      if (e.target.id === 'stickerPickerOverlay') hideStickerPicker();
+    });
     bind('photoFilterRail', 'click', handlePhotoFilterClick);
     bind('adjustControlStack', 'input', handleAdjustmentInput);
     bind('cropFitRail', 'click', handleCropFitClick);
@@ -460,7 +652,11 @@ const App = (() => {
     document.getElementById('selectAnimationPreset').addEventListener('change', handleAnimationInput);
     document.getElementById('inputAnimationIntensity').addEventListener('input', handleAnimationInput);
     document.getElementById('inputAnimationSpeed').addEventListener('input', handleAnimationInput);
+    bind('selectExportFormat', 'change', handleExportOptionInput);
+    bind('inputExportQuality', 'input', handleExportOptionInput);
+    bind('selectExportSize', 'change', handleExportOptionInput);
     document.getElementById('btnSaveDesign').addEventListener('click', handleSaveDesign);
+    bind('btnBatchExportDesigns', 'click', handleBatchExportDesigns);
     document.getElementById('btnDownloadVideo').addEventListener('click', handleVideoInvite);
     document.getElementById('btnDownloadAnimatedImage').addEventListener('click', handleAnimatedImageInvite);
     document.getElementById('canvasWrapper').addEventListener('pointerdown', handleCanvasPointerDown);
@@ -472,9 +668,76 @@ const App = (() => {
     window.addEventListener('pointercancel', handleEditorSheetPointerUp);
     window.addEventListener('resize', syncCanvasSelectionOverlay);
     bindBackNavigation();
+    syncAITextControls();
+    syncExportControls();
+
+    // --- 3D Foldable Previews ---
+    bind('btnPreview3DFold', 'click', open3DFoldPreview);
+    bind('btnClose3DFold', 'click', close3DFoldPreview);
+    bind('btnAnimateFold', 'click', toggle3DFoldAnimation);
 
     // Add ripple effect to all buttons
     document.addEventListener('click', addRippleEffect);
+
+    // Keyboard shortcuts (editor only)
+    document.addEventListener('keydown', handleGlobalKeydown);
+  }
+
+  /**
+   * Global keyboard shortcuts for the editor
+   */
+  function handleGlobalKeydown(e) {
+    // Skip if typing in an input/textarea/select
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (currentScreen !== 'editor') return;
+
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    // Ctrl+Z — Undo
+    if (ctrl && !e.shiftKey && e.key === 'z') {
+      e.preventDefault();
+      handleUndoEdit();
+      return;
+    }
+
+    // Ctrl+Y or Ctrl+Shift+Z — Redo
+    if ((ctrl && e.key === 'y') || (ctrl && e.shiftKey && e.key === 'z') || (ctrl && e.shiftKey && e.key === 'Z')) {
+      e.preventDefault();
+      handleRedoEdit();
+      return;
+    }
+
+    // Delete / Backspace — Delete selected layer
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      handleDeleteLayer();
+      return;
+    }
+
+    // Ctrl+D — Duplicate layer
+    if (ctrl && (e.key === 'd' || e.key === 'D')) {
+      e.preventDefault();
+      handleDuplicateLayer();
+      return;
+    }
+
+    // Ctrl+S — Save design
+    if (ctrl && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      handleSaveDesign();
+      return;
+    }
+
+    // Escape — Back to gallery or collapse sheet
+    if (e.key === 'Escape') {
+      if (editorSheetState !== 'collapsed') {
+        setEditorSheetState('collapsed');
+      } else {
+        handleBackToGallery();
+      }
+      return;
+    }
   }
 
   /**
@@ -947,6 +1210,13 @@ const App = (() => {
 
   function getCategorySourceItems(category) {
     if (category === 'saved') return { items: getSavedDesigns(), isSavedCategory: true };
+    if (category === 'favorites') {
+      const favIds = getFavorites();
+      return {
+        items: TemplateRegistry.search({ category: 'all', query: '' }).filter(template => favIds.includes(template.id)),
+        isSavedCategory: false
+      };
+    }
     return { items: TemplateRegistry.getByCategory(category), isSavedCategory: false };
   }
 
@@ -970,6 +1240,7 @@ const App = (() => {
     const meta = document.getElementById('galleryResultsMeta');
     if (!meta) return;
 
+    const isFavoriteCategory = category === 'favorites';
     const categoryLabel = TemplateRegistry.getCategoryOptions()
       .find(option => option.id === category)?.label || 'Designs';
     const mediaLabel = currentMediaType === 'video'
@@ -979,6 +1250,8 @@ const App = (() => {
         : 'templates';
     const base = isSavedCategory
       ? `${visibleCount} saved ${visibleCount === 1 ? 'design' : 'designs'}`
+      : isFavoriteCategory
+        ? `${visibleCount} favorite ${visibleCount === 1 ? 'template' : 'templates'}`
       : `${visibleCount} ${mediaLabel}`;
     const searchSuffix = searchQuery ? ` matching "${searchQuery}"` : '';
     const hiddenSuffix = visibleCount !== rawCount ? ` (${rawCount - visibleCount} hidden by media filter)` : '';
@@ -1007,23 +1280,73 @@ const App = (() => {
     return haystack.includes(text);
   }
 
+  function renderRecentDesigns() {
+    const section = document.getElementById('recentDesignsSection');
+    const carousel = document.getElementById('recentDesignsCarousel');
+    if (!section || !carousel) return;
+
+    const saved = getSavedDesigns();
+    if (!saved || !saved.length) {
+      section.style.display = 'none';
+      return;
+    }
+
+    // Sort by updatedAt descending, get top 6
+    const recents = saved.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+
+    carousel.innerHTML = recents.map(record => {
+      const template = TemplateRegistry.getById(record.templateId);
+      const thumb = record.thumbnail || template?.path || '';
+      const fallbackGradient = template ? (template.canvasGen?.gradient || ['#333', '#555']).join(',') : '#333,#555';
+      const title = record.title || template?.name || 'Design';
+
+      return `
+        <div class="recent-card" data-template-id="${escapeHtml(record.templateId)}" data-saved-id="${escapeHtml(record.id)}" role="button" tabindex="0">
+          <div class="recent-card-thumb">
+            ${thumb
+              ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(title)}" style="width:100%; height:100%; object-fit:cover; display:block;">`
+              : `<div class="template-card-fallback" style="background:linear-gradient(135deg,${fallbackGradient}); font-size:1.5rem; width:100%; height:100%; display:grid; place-items:center;">
+                  ${escapeHtml(template?.emoji || '✨')}
+                </div>`
+            }
+          </div>
+          <div class="recent-card-title">${escapeHtml(title)}</div>
+        </div>
+      `;
+    }).join('');
+
+    section.style.display = 'block';
+  }
+
   async function loadGallery(category = 'all') {
     currentCategory = category;
     renderCategoryPills();
     renderMediaTypePills();
+    renderRecentDesigns();
 
     const grid = document.getElementById('templateGrid');
     const loadId = ++galleryLoadId;
     const isSavedCategory = category === 'saved';
-    const rawItems = isSavedCategory
-      ? getSavedDesigns().filter(record => savedDesignMatches(record, searchQuery))
-      : TemplateRegistry.search({ category, query: searchQuery });
+    const isFavCategory = category === 'favorites';
+
+    let rawItems;
+    if (isSavedCategory) {
+      rawItems = getSavedDesigns().filter(record => savedDesignMatches(record, searchQuery));
+    } else if (isFavCategory) {
+      const favIds = getFavorites();
+      rawItems = TemplateRegistry.search({ category: 'all', query: searchQuery })
+        .filter(t => favIds.includes(t.id));
+    } else {
+      rawItems = TemplateRegistry.search({ category, query: searchQuery });
+    }
     const items = filterItemsByMediaType(rawItems, isSavedCategory);
     updateGalleryResultsMeta(items.length, rawItems.length, category, isSavedCategory);
 
     if (!items.length) {
       const emptyText = isSavedCategory
         ? 'Saved cards will appear here after you save a design.'
+        : isFavCategory
+          ? 'Favorite templates will appear here after you tap the heart on a preview.'
         : 'No templates matched your filters.';
       grid.innerHTML = `
         <div class="empty-state gallery-empty">
@@ -1091,6 +1414,7 @@ const App = (() => {
               </div>`
           }
           <span class="template-card-badge ${badgeClass}">${badgeText}</span>
+          ${isFavorite(template.id) ? `<span class="template-card-favorite" style="position: absolute; top: 10px; right: 10px; z-index: 5; color: #EF4444; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)); font-size: 14px;">❤️</span>` : ''}
           ${template.isVideoInvite ? '<span class="template-card-play" aria-hidden="true">▶</span>' : ''}
           <div class="template-card-overlay">
             <span class="template-card-name">${escapeHtml(visibleTemplateTitle(template, cardName))}</span>
@@ -1141,10 +1465,260 @@ const App = (() => {
     if (templateId) selectTemplate(templateId, card.dataset.savedId || null);
   }
 
-  function selectTemplate(templateId, savedId = null) {
+  function normalizeAspectRatio(aspectRatio) {
+    return ['1:1', '9:16', '16:9', 'a4'].includes(aspectRatio) ? aspectRatio : '1:1';
+  }
+
+  function syncCanvasPreviewAspect(aspectRatio = '1:1') {
+    const dimensions = CanvasEngine.getCanvasDimensionsForAspect
+      ? CanvasEngine.getCanvasDimensionsForAspect(aspectRatio)
+      : { width: 1080, height: 1080 };
+    const wrapper = document.getElementById('canvasWrapper');
+    const videoCanvas = document.getElementById('videoPreviewCanvas');
+    const ratio = dimensions.width / dimensions.height;
+    const format = ratio < 0.8 ? 'portrait' : ratio > 1.25 ? 'landscape' : 'square';
+
+    if (wrapper) {
+      wrapper.style.aspectRatio = `${dimensions.width} / ${dimensions.height}`;
+      wrapper.style.setProperty('--canvas-preview-ratio', `${dimensions.width} / ${dimensions.height}`);
+      wrapper.dataset.canvasFormat = format;
+    }
+
+    if (videoCanvas) {
+      videoCanvas.width = dimensions.width;
+      videoCanvas.height = dimensions.height;
+      videoCanvas.style.aspectRatio = `${dimensions.width} / ${dimensions.height}`;
+      videoCanvas.style.setProperty('--canvas-preview-ratio', `${dimensions.width} / ${dimensions.height}`);
+    }
+  }
+
+  function setEditorCanvasAspect(aspectRatio = '1:1') {
+    const next = normalizeAspectRatio(aspectRatio);
+    if (CanvasEngine.setCanvasSizeForAspect) {
+      CanvasEngine.setCanvasSizeForAspect(next);
+    } else {
+      const canvas = document.getElementById('posterCanvas');
+      if (canvas) {
+        if (next === '9:16') {
+          canvas.width = 1080;
+          canvas.height = 1920;
+        } else if (next === '16:9') {
+          canvas.width = 1920;
+          canvas.height = 1080;
+        } else {
+          canvas.width = 1080;
+          canvas.height = 1080;
+        }
+      }
+    }
+    syncCanvasPreviewAspect(next);
+    return next;
+  }
+
+  function selectTemplate(templateId, savedId = null, options = {}) {
     currentTemplateId = templateId;
     currentSavedDesignId = savedId;
-    openEditor(templateId, savedId);
+    openEditor(templateId, savedId, options);
+  }
+
+  function showAspectRatioModal() {
+    const modal = document.getElementById('aspectRatioModal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    setTimeout(() => {
+      modal.style.opacity = '1';
+      modal.querySelector('.modal-card').style.transform = 'scale(1)';
+    }, 10);
+  }
+
+  function hideAspectRatioModal() {
+    const modal = document.getElementById('aspectRatioModal');
+    if (!modal) return;
+    modal.style.opacity = '0';
+    modal.querySelector('.modal-card').style.transform = 'scale(0.9)';
+    setTimeout(() => {
+      modal.style.display = 'none';
+    }, 300);
+  }
+
+  function createCustomDesign(aspectRatio) {
+    pendingCustomAspectRatio = normalizeAspectRatio(aspectRatio);
+    selectTemplate('custom_blank_01', null, { aspectRatio: pendingCustomAspectRatio });
+    hideAspectRatioModal();
+  }
+
+  const FAVORITES_KEY = 'posterbanao_favorites';
+
+  function getFavorites() {
+    try {
+      const data = localStorage.getItem(FAVORITES_KEY);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function isFavorite(templateId) {
+    return getFavorites().includes(templateId);
+  }
+
+  function toggleFavorite(templateId) {
+    let favs = getFavorites();
+    if (favs.includes(templateId)) {
+      favs = favs.filter(id => id !== templateId);
+      showToast('Removed from Favorites', 'info');
+    } else {
+      favs.push(templateId);
+      showToast('Added to Favorites', 'success');
+    }
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favs));
+
+    if (currentCategory === 'favorites') {
+      loadGallery('favorites');
+    } else {
+      renderCategoryPills();
+      // Also update current card if visible
+      const card = document.querySelector(`.template-card[data-template-id="${templateId}"]`);
+      if (card) {
+        let favBadge = card.querySelector('.template-card-favorite');
+        if (favBadge) favBadge.remove();
+        if (favs.includes(templateId)) {
+          card.insertAdjacentHTML('beforeend', `<span class="template-card-favorite" style="position: absolute; top: 10px; right: 10px; z-index: 5; color: #EF4444; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5)); font-size: 14px;">❤️</span>`);
+        }
+      }
+    }
+  }
+
+  function showTemplatePreview(templateId, savedId = null) {
+    const isSavedCategory = !!savedId;
+    const template = TemplateRegistry.getById(templateId);
+    if (!template) return;
+
+    previewingTemplateId = templateId;
+    previewingSavedId = savedId;
+
+    const overlay = document.getElementById('templatePreviewOverlay');
+    const imageContainer = document.getElementById('previewModalImage');
+    const titleEl = document.getElementById('previewModalTitle');
+    const categoryEl = document.getElementById('previewModalCategory');
+    const badgeEl = document.getElementById('previewBadge');
+
+    titleEl.textContent = isSavedCategory ? (getSavedDesignById(savedId)?.title || template.name) : template.name;
+    categoryEl.textContent = (template.categoryLabel || template.category).replace('_', ' ').toUpperCase();
+
+    // Set badge
+    badgeEl.className = 'template-card-badge';
+    if (isSavedCategory) {
+      badgeEl.classList.add('badge-saved');
+      badgeEl.textContent = 'SAVED';
+    } else if (template.isVideoInvite) {
+      badgeEl.classList.add('badge-video');
+      badgeEl.textContent = 'VIDEO';
+    } else if (template.isPhotoTemplate) {
+      badgeEl.classList.add('badge-photo');
+      badgeEl.textContent = 'PHOTO';
+    } else if (template.isPremium) {
+      badgeEl.classList.add('badge-premium');
+      badgeEl.textContent = 'PREMIUM';
+    } else {
+      badgeEl.classList.add('badge-free');
+      badgeEl.textContent = 'FREE';
+    }
+
+    // Set image/thumbnail
+    imageContainer.innerHTML = '';
+    const existingCard = document.querySelector(`.template-card[data-template-id="${templateId}"]`);
+    const cardImg = existingCard?.querySelector('img');
+
+    if (cardImg) {
+      const imgClone = cardImg.cloneNode();
+      imageContainer.appendChild(imgClone);
+    } else {
+      const fallbackGradient = (template.canvasGen?.gradient || ['#333', '#555']).join(',');
+      imageContainer.innerHTML = `
+        <div class="template-card-fallback" style="background:linear-gradient(135deg,${fallbackGradient});">
+          ${escapeHtml(template.emoji || '✨')}
+        </div>
+      `;
+    }
+
+    const btnToggleFav = document.getElementById('btnToggleFavorite');
+    if (btnToggleFav) {
+      btnToggleFav.classList.toggle('is-favorite', isFavorite(templateId));
+    }
+
+    overlay.classList.add('active');
+  }
+
+  function hideTemplatePreview() {
+    const overlay = document.getElementById('templatePreviewOverlay');
+    if (overlay) overlay.classList.remove('active');
+    previewingTemplateId = null;
+    previewingSavedId = null;
+  }
+
+  function handleBackToGallery() {
+    if (hasUnsavedChanges) {
+      const dialog = document.getElementById('unsavedDialogOverlay');
+      if (dialog) dialog.classList.add('active');
+    } else {
+      navigateTo('gallery', { replaceCurrent: true });
+    }
+  }
+
+  function handleDuplicateLayer() {
+    const layer = getSelectedLayer();
+    if (!layer || !currentDesign) return;
+
+    pushEditorHistory();
+    const cloned = JSON.parse(JSON.stringify(layer));
+    const duplicatePrefix = layer.type === 'text'
+      ? 'custom_text'
+      : layer.type === 'sticker'
+        ? 'sticker'
+        : 'custom_image';
+    cloned.id = newLayerId(duplicatePrefix);
+    cloned.label = `${layer.label || layer.id} Copy`;
+    cloned.x = clampUnit((layer.x || 0.3) + 0.04, 0.015, 0.9);
+    cloned.y = clampUnit((layer.y || 0.3) + 0.04, 0.015, 0.9);
+    cloned.userAdded = true; // allow manual deletion/movement
+
+    currentDesign.layers.push(cloned);
+    selectedLayerId = cloned.id;
+    markDesignChanged();
+    showToast('Layer duplicated', 'success');
+  }
+
+  function handleMoveLayerUp() {
+    const layer = getSelectedLayer();
+    if (!layer || !currentDesign) return;
+
+    const layers = currentDesign.layers;
+    const index = layers.findIndex(l => l.id === layer.id);
+    if (index < 0 || index === layers.length - 1) return;
+
+    pushEditorHistory();
+    layers[index] = layers[index + 1];
+    layers[index + 1] = layer;
+
+    markDesignChanged();
+    showToast('Moved layer up', 'success');
+  }
+
+  function handleMoveLayerDown() {
+    const layer = getSelectedLayer();
+    if (!layer || !currentDesign) return;
+
+    const layers = currentDesign.layers;
+    const index = layers.findIndex(l => l.id === layer.id);
+    if (index <= 0) return;
+
+    pushEditorHistory();
+    layers[index] = layers[index - 1];
+    layers[index - 1] = layer;
+
+    markDesignChanged();
+    showToast('Moved layer down', 'success');
   }
 
   function getEditableLayers() {
@@ -1171,8 +1745,10 @@ const App = (() => {
         return {
           id: design.id,
           templateId: design.templateId,
+          aspectRatio: design.aspectRatio,
           brand: design.brand,
           animation: design.animation,
+          photoStyle: design.photoStyle,
           layers: (design.layers || []).map(layer => {
             const { src, logoDataURL, ...rest } = layer;
             return {
@@ -1380,6 +1956,234 @@ const App = (() => {
     }
   }
 
+  // ==========================================
+  // FOLDABLE CARDS ENGINE
+  // ==========================================
+
+  function renderFoldablePanelTabs() {
+    const container = document.getElementById('foldablePanelTabs');
+    if (!container || !currentDesign?.panels) return;
+
+    container.innerHTML = currentDesign.panels.map(panel => {
+      const isActive = panel.id === currentDesign.activePanelId;
+      return `
+        <button class="panel-tab ${isActive ? 'active' : ''}" type="button" data-panel-id="${escapeHtml(panel.id)}">
+          ${escapeHtml(panel.label)}
+        </button>
+      `;
+    }).join('');
+
+    // Bind switcher events
+    container.querySelectorAll('.panel-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        switchFoldablePanel(tab.dataset.panelId);
+      });
+    });
+  }
+
+  function switchFoldablePanel(panelId) {
+    if (!currentDesign?.panels || currentDesign.activePanelId === panelId) return;
+
+    // 1. Save current layers and canvasGen to the active panel in memory
+    const activePanel = currentDesign.panels.find(p => p.id === currentDesign.activePanelId);
+    if (activePanel) {
+      activePanel.layers = currentDesign.layers;
+      activePanel.canvasGen = currentDesign.canvasGen;
+    }
+
+    // 2. Load layers and canvasGen of the selected panel to active editor context
+    const nextPanel = currentDesign.panels.find(p => p.id === panelId);
+    if (nextPanel) {
+      currentDesign.activePanelId = panelId;
+      currentDesign.layers = nextPanel.layers;
+      currentDesign.canvasGen = nextPanel.canvasGen;
+    }
+
+    // 3. Re-sync controls and render
+    selectedLayerId = firstVisibleEditableLayerId();
+    renderFoldablePanelTabs();
+    renderLayerPills();
+    syncLayerControls();
+    renderEditorPoster();
+    showToast(`Switched to ${nextPanel?.label || 'Panel'}`, 'info', 1000);
+  }
+
+  let cardFolded = true;
+
+  async function open3DFoldPreview() {
+    if (!currentDesign || !currentDesign.isFoldable) return;
+
+    const modal = document.getElementById('fold3DModal');
+    const viewport = document.getElementById('foldable3DViewport');
+    if (!modal || !viewport) return;
+
+    // 1. Show modal overlay with animations
+    modal.style.display = 'flex';
+    setTimeout(() => {
+      modal.style.opacity = '1';
+      modal.querySelector('.preview-card-3d').style.transform = 'scale(1)';
+    }, 10);
+
+    // Save active state of the current panel in edit context before generating previews
+    const activePanel = currentDesign.panels.find(p => p.id === currentDesign.activePanelId);
+    if (activePanel) {
+      activePanel.layers = currentDesign.layers;
+      activePanel.canvasGen = currentDesign.canvasGen;
+    }
+
+    viewport.innerHTML = '<div style="color:var(--text-secondary); font-family:var(--font-heading); font-size:12px; font-weight:700;">Rendering 3D Card...</div>';
+
+    // 2. Render each panel to get real-time dynamic textures
+    const textures = {};
+    const profile = ProfileManager.getProfile() || {};
+
+    try {
+      for (const panel of currentDesign.panels) {
+        const tempDesign = {
+          ...currentDesign,
+          layers: panel.layers,
+          canvasGen: panel.canvasGen
+        };
+        const canvas = await CanvasEngine.renderPoster(currentDesign.templateId, profile, { design: tempDesign });
+        textures[panel.id] = canvas.toDataURL('image/jpeg', 0.85);
+      }
+    } catch (e) {
+      console.error('Failed to generate 3D textures:', e);
+      showToast('3D Render failed, using fallback textures', 'error');
+      // Fallback solid colors
+      currentDesign.panels.forEach(p => {
+        textures[p.id] = 'rgba(255, 107, 44, 0.2)';
+      });
+    }
+
+    // 3. Construct 3D scene DOM based on folding type
+    viewport.innerHTML = '';
+    const scene = document.createElement('div');
+    scene.className = 'card-3d-scene';
+    cardFolded = true; // start closed/folded by default
+    scene.classList.remove('opened');
+
+    const type = currentDesign.foldType || 'bifold';
+
+    if (type === 'bifold') {
+      const frontTex = textures['front'] || textures['left'] || Object.values(textures)[0];
+      const insideTex = textures['inside'] || textures['right'] || Object.values(textures)[1];
+
+      scene.innerHTML = `
+        <div class="card-3d-panel bifold-front" style="background-image: url('${frontTex}')"></div>
+        <div class="card-3d-panel bifold-inside" style="background-image: url('${insideTex}')"></div>
+      `;
+    } else if (type === 'gatefold') {
+      const leftTex = textures['left'] || Object.values(textures)[0];
+      const rightTex = textures['right'] || Object.values(textures)[1];
+      const insideTex = textures['inside'] || Object.values(textures)[2];
+
+      scene.innerHTML = `
+        <div class="card-3d-panel gatefold-left" style="background-image: url('${leftTex}')"></div>
+        <div class="card-3d-panel gatefold-right" style="background-image: url('${rightTex}')"></div>
+        <div class="card-3d-panel gatefold-inside" style="background-image: url('${insideTex}')"></div>
+      `;
+    } else if (type === 'flip') {
+      const frontTex = textures['front'] || Object.values(textures)[0];
+      const backTex = textures['back'] || Object.values(textures)[1];
+
+      scene.innerHTML = `
+        <div class="flip-card-inner">
+          <div class="card-3d-panel flip-front" style="background-image: url('${frontTex}')"></div>
+          <div class="card-3d-panel flip-back" style="background-image: url('${backTex}')"></div>
+        </div>
+      `;
+    } else if (type === 'trifold') {
+      const coverTex = textures['cover'] || Object.values(textures)[0];
+      const leftTex = textures['inside_left'] || Object.values(textures)[1];
+      const rightTex = textures['inside_right'] || Object.values(textures)[2];
+
+      scene.innerHTML = `
+        <div class="card-3d-panel trifold-center" style="background-image: url('${coverTex}')"></div>
+        <div class="card-3d-panel trifold-left" style="background-image: url('${leftTex}')"></div>
+        <div class="card-3d-panel trifold-right" style="background-image: url('${rightTex}')"></div>
+      `;
+    } else if (type === 'popup') {
+      const baseTex = textures['base'] || Object.values(textures)[0];
+      const popupTex = textures['popup'] || Object.values(textures)[1];
+
+      scene.innerHTML = `
+        <div class="card-3d-panel popup-base" style="background-image: url('${baseTex}')"></div>
+        <div class="card-3d-panel popup-pop" style="background-image: url('${popupTex}')"></div>
+      `;
+    }
+
+    viewport.appendChild(scene);
+
+    // 4. Add drag/swipe rotation controls to the scene
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let rotX = 22;
+    let rotY = -26;
+
+    const onPointerDown = (e) => {
+      isDragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      scene.style.transition = 'none';
+    };
+
+    const onPointerMove = (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      startX = e.clientX;
+      startY = e.clientY;
+
+      rotY += dx * 0.45;
+      rotX = Math.max(-60, Math.min(60, rotX - dy * 0.45));
+      scene.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+    };
+
+    const onPointerUp = () => {
+      isDragging = false;
+      scene.style.transition = 'transform 0.4s ease-out';
+    };
+
+    scene.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+
+    // Store listener references for cleanup
+    scene._cleanup3DDrag = () => {
+      scene.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }
+
+  function toggle3DFoldAnimation() {
+    const scene = document.querySelector('.card-3d-scene');
+    if (!scene) return;
+
+    cardFolded = !cardFolded;
+    scene.classList.toggle('opened', !cardFolded);
+    triggerLightHaptic(20);
+  }
+
+  function close3DFoldPreview() {
+    const modal = document.getElementById('fold3DModal');
+    const scene = document.querySelector('.card-3d-scene');
+    if (scene && scene._cleanup3DDrag) {
+      scene._cleanup3DDrag();
+    }
+
+    if (!modal) return;
+    modal.style.opacity = '0';
+    modal.querySelector('.preview-card-3d').style.transform = 'scale(0.9)';
+    setTimeout(() => {
+      modal.style.display = 'none';
+      const viewport = document.getElementById('foldable3DViewport');
+      if (viewport) viewport.innerHTML = '';
+    }, 300);
+  }
+
   function newLayerId(prefix) {
     const count = (currentDesign?.layers || []).filter(layer => layer.id?.startsWith(prefix)).length + 1;
     return `${prefix}_${Date.now()}_${count}`;
@@ -1472,6 +2276,7 @@ const App = (() => {
 
   function markDesignChanged(render = true) {
     if (!currentDesign) return;
+    hasUnsavedChanges = true;
     currentDesign.updatedAt = Date.now();
     DownloadManager.setActiveDesign(currentDesign);
     renderLayerPills();
@@ -1759,19 +2564,31 @@ const App = (() => {
       button.classList.toggle('active', button.dataset.brandPreset === brand.presetId);
     });
 
+    const presetSelect = document.getElementById('selectBrandPreset');
+    if (presetSelect && presetSelect.value !== brand.presetId) {
+      presetSelect.value = brand.presetId;
+    }
+
     const summary = document.getElementById('profileBrandSummary');
     if (summary) {
-      summary.innerHTML = BRAND_LAYER_IDS.map((id) => {
+      const visibleLabels = BRAND_LAYER_IDS
+        .filter((id) => id !== 'logo')
+        .map((id) => {
         const layer = getLayerById(id);
         if (!layer) return '';
         const shown = brand.show?.[id] !== false && !layer.hidden;
-        const label = `${BRAND_FIELD_META[id].label}${shown ? '' : ' off'}`;
+        if (!shown) return '';
+        const label = BRAND_FIELD_META[id].label;
         return `
-          <span class="profile-brand-state-chip ${shown ? 'active' : 'muted'}">
+          <span class="profile-brand-state-chip active">
             ${escapeHtml(label)}
           </span>
         `;
-      }).join('');
+      }).filter(Boolean);
+
+      summary.innerHTML = visibleLabels.length
+        ? visibleLabels.join('')
+        : '<span class="profile-brand-state-chip muted">No brand text shown</span>';
     }
 
     let layer = getSelectedLayer();
@@ -1903,20 +2720,36 @@ const App = (() => {
 
   function renderLayerPills() {
     const container = document.getElementById('layerPills');
-    if (!container) return;
+    if (!container || !currentDesign) return;
 
-    const layer = getSelectedLayer();
-    if (!layer) {
-      container.innerHTML = '';
+    const layers = getAllEditableLayers();
+    if (!layers.length) {
+      container.innerHTML = '<div class="text-secondary text-center" style="padding: 10px;">No layers available</div>';
       return;
     }
 
-    const label = BRAND_FIELD_META[layer.id]?.label || layer.label || layer.id || 'Layer';
-    const type = layer.type === 'image' ? 'Image' : layer.type === 'text' ? 'Text' : 'Layer';
-    container.innerHTML = `
-      <strong>${escapeHtml(label)}</strong>
-      <span>${escapeHtml(type)}</span>
-    `;
+    container.innerHTML = `<div class="layer-list-container" style="display: flex; flex-direction: column; gap: var(--space-xs); width: 100%;">` +
+      layers.slice().reverse().map(layer => {
+        const isSelected = layer.id === selectedLayerId;
+        const icon = layer.type === 'image'
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
+          : layer.type === 'sticker'
+            ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M12 2l2.9 5.88 6.49.94-4.7 4.58 1.11 6.47L12 16.82 6.2 19.87l1.11-6.47-4.7-4.58 6.49-.94L12 2z"/></svg>`
+            : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>`;
+
+        const label = BRAND_FIELD_META[layer.id]?.label || layer.label || layer.id || 'Layer';
+        const typeLabel = layer.hidden ? 'Hidden' : layer.type === 'image' ? 'Image' : layer.type === 'sticker' ? 'Sticker' : layer.type === 'text' ? 'Text' : 'Layer';
+
+        return `
+          <div class="layer-list-item ${isSelected ? 'active' : ''} ${layer.hidden ? 'is-hidden' : ''}" data-layer-id="${escapeHtml(layer.id)}" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: ${isSelected ? 'var(--gradient-primary)' : 'rgba(255,255,255,0.05)'}; border: 1px solid ${isSelected ? 'transparent' : 'var(--border-subtle)'}; border-radius: var(--radius-md); cursor: pointer; transition: all var(--transition-fast); opacity: ${layer.hidden && !isSelected ? '0.58' : '1'};">
+            <div style="display: flex; align-items: center; gap: var(--space-sm); color: ${isSelected ? 'var(--text-on-gradient)' : 'var(--text-primary)'}; font-family: var(--font-heading); font-size: var(--fs-sm); font-weight: 600;">
+              ${icon}
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px;">${escapeHtml(label)}</span>
+            </div>
+            <span style="font-size: var(--fs-xs); color: ${isSelected ? 'var(--text-on-gradient)' : 'var(--text-tertiary)'}; font-weight: 500; opacity: 0.85;">${escapeHtml(typeLabel)}</span>
+          </div>
+        `;
+      }).join('') + `</div>`;
   }
 
   function setControlDisplay(id, visible) {
@@ -1928,6 +2761,7 @@ const App = (() => {
     if (!layer) return 'layers';
     if (layer.type === 'text') return 'text';
     if (isBrandLayer(layer)) return 'brand';
+    if (layer.type === 'sticker') return 'stickers';
     if (layer.type === 'image') return 'photo';
     return 'layers';
   }
@@ -2251,13 +3085,284 @@ const App = (() => {
     }
   }
 
+  function hasAIText() {
+    return typeof AIText !== 'undefined' &&
+      AIText &&
+      typeof AIText.generateSuggestions === 'function';
+  }
+
+  function createSuggestedTextLayer() {
+    if (!currentDesign) return null;
+
+    const layer = {
+      id: newLayerId('ai_text'),
+      label: 'Suggested Text',
+      type: 'text',
+      text: '',
+      x: 0.5,
+      y: 0.34,
+      maxWidth: 0.78,
+      fontSize: 44,
+      weight: '800',
+      fontFamily: '"Outfit", "Arial", sans-serif',
+      color: '#FFFFFF',
+      align: 'center',
+      baseline: 'middle',
+      shadowBlur: 12,
+      editable: true,
+      userAdded: true
+    };
+
+    currentDesign.layers.push(layer);
+    selectedLayerId = layer.id;
+    return layer;
+  }
+
+  function aiTextTarget(create = false) {
+    const selected = getSelectedLayer();
+    if (selected?.type === 'text') return selected;
+
+    const textLayers = getEditableLayers().filter(layer => layer.type === 'text');
+    const preferred = textLayers.find(layer => !isBrandLayer(layer)) || textLayers[0] || null;
+    if (preferred) {
+      if (create) selectedLayerId = preferred.id;
+      return preferred;
+    }
+
+    return create ? createSuggestedTextLayer() : null;
+  }
+
+  function renderAITextSuggestions(items = aiTextSuggestions) {
+    const container = document.getElementById('aiTextSuggestions');
+    if (!container) return;
+
+    aiTextSuggestions = Array.isArray(items) ? items : [];
+    container.innerHTML = aiTextSuggestions.map((item, index) => `
+      <button class="ai-text-suggestion" type="button" data-ai-text-index="${index}">
+        <small>${escapeHtml(item.label || 'Text')}</small>
+        <span>${escapeHtml(item.text || '')}</span>
+      </button>
+    `).join('');
+  }
+
+  function syncAITextControls() {
+    const button = document.getElementById('btnGenerateTextSuggestions');
+    const panel = document.getElementById('aiTextPanel');
+    const available = Boolean(currentDesign && hasAIText());
+
+    if (button) button.disabled = !available;
+    if (panel) panel.classList.toggle('muted', !available);
+    if (!available) renderAITextSuggestions([]);
+  }
+
+  function handleGenerateTextSuggestions() {
+    if (!currentDesign || !hasAIText()) {
+      showToast('Text suggestions are unavailable', 'error');
+      return;
+    }
+
+    const suggestions = AIText.generateSuggestions({
+      template: currentTemplate(),
+      profile: ProfileManager.getProfile() || {},
+      design: currentDesign,
+      selectedLayer: getSelectedLayer()
+    });
+
+    renderAITextSuggestions(suggestions);
+    if (!suggestions.length) {
+      showToast('No text suggestions available for this card', 'info');
+    }
+  }
+
+  function handleAITextSuggestionClick(e) {
+    const button = e.target.closest('[data-ai-text-index]');
+    if (!button || !currentDesign) return;
+
+    const suggestion = aiTextSuggestions[Number(button.dataset.aiTextIndex)];
+    if (!suggestion?.text) return;
+
+    pushEditorHistory();
+    const layer = aiTextTarget(true);
+    if (!layer) {
+      showToast('Add a text layer first', 'info');
+      return;
+    }
+
+    layer.text = suggestion.text;
+    layer.role = null;
+    layer.prefix = '';
+    layer.userDetached = true;
+    selectedLayerId = layer.id;
+    setEditorTab('text');
+    renderAITextSuggestions(aiTextSuggestions);
+    markDesignChanged();
+  }
+
+  function hasStickerLibrary() {
+    return typeof StickerLibrary !== 'undefined' &&
+      StickerLibrary &&
+      typeof StickerLibrary.search === 'function' &&
+      typeof StickerLibrary.createLayer === 'function';
+  }
+
+  function stickerSvgDataUrl(svg) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg || '')}`;
+  }
+
+  function stickerPreviewMarkup(sticker) {
+    if (!sticker) return '';
+    if (sticker.kind === 'emoji') {
+      return `<span class="sticker-preview-emoji" aria-hidden="true">${escapeHtml(sticker.glyph || '')}</span>`;
+    }
+
+    if (sticker.svg) {
+      return `<img class="sticker-preview-img" src="${escapeHtml(stickerSvgDataUrl(sticker.svg))}" alt="" loading="lazy">`;
+    }
+
+    return `<span class="sticker-preview-emoji" aria-hidden="true">+</span>`;
+  }
+
+  function renderStickerPickerCategories() {
+    const tabs = document.getElementById('stickerCategoryTabs');
+    if (!tabs || !hasStickerLibrary()) return;
+
+    tabs.innerHTML = StickerLibrary.getCategories().map((category) => {
+      const count = StickerLibrary.search({ category: category.id, query: stickerSearchQuery }).length;
+      return `
+        <button class="sticker-category-tab ${category.id === currentStickerCategory ? 'active' : ''}"
+          type="button"
+          data-sticker-category="${escapeHtml(category.id)}">
+          ${escapeHtml(category.label)}
+          <span>${escapeHtml(formatCount(count))}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderStickerPickerGrid() {
+    const grid = document.getElementById('stickerGrid');
+    if (!grid) return;
+
+    if (!hasStickerLibrary()) {
+      grid.innerHTML = '<div class="sticker-empty-state">Sticker library could not load.</div>';
+      return;
+    }
+
+    const items = StickerLibrary.search({
+      category: currentStickerCategory,
+      query: stickerSearchQuery
+    });
+
+    if (!items.length) {
+      grid.innerHTML = '<div class="sticker-empty-state">No stickers matched your search.</div>';
+      return;
+    }
+
+    grid.innerHTML = items.map((sticker) => `
+      <button class="sticker-grid-item"
+        type="button"
+        data-sticker-id="${escapeHtml(sticker.id)}"
+        aria-label="Add ${escapeHtml(sticker.label)} sticker">
+        <span class="sticker-preview-box">${stickerPreviewMarkup(sticker)}</span>
+        <span class="sticker-grid-label">${escapeHtml(sticker.label)}</span>
+      </button>
+    `).join('');
+  }
+
+  function syncStickerPicker() {
+    renderStickerPickerCategories();
+    renderStickerPickerGrid();
+  }
+
+  function showStickerPicker() {
+    const overlay = document.getElementById('stickerPickerOverlay');
+    const search = document.getElementById('stickerPickerSearch');
+    if (!overlay) return;
+
+    currentStickerCategory = currentStickerCategory || 'featured';
+    stickerSearchQuery = search?.value.trim() || '';
+    syncStickerPicker();
+    overlay.classList.add('active');
+    overlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => search?.focus(), 80);
+  }
+
+  function hideStickerPicker() {
+    const overlay = document.getElementById('stickerPickerOverlay');
+    if (!overlay) return;
+    overlay.classList.remove('active');
+    overlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function handleStickerCategoryClick(e) {
+    const button = e.target.closest('[data-sticker-category]');
+    if (!button) return;
+    currentStickerCategory = button.dataset.stickerCategory || 'featured';
+    syncStickerPicker();
+  }
+
+  function handleStickerPickerSearch(e) {
+    stickerSearchQuery = e.target.value.trim();
+    syncStickerPicker();
+  }
+
+  function addStickerToPoster(stickerId) {
+    if (!currentDesign || !hasStickerLibrary()) return false;
+    const stickerCount = (currentDesign.layers || []).filter(layer => layer.type === 'sticker').length;
+    const offset = Math.min(0.1, stickerCount * 0.025);
+    const layer = StickerLibrary.createLayer(stickerId, {
+      id: newLayerId('sticker'),
+      x: 0.38 + offset,
+      y: 0.38 + offset
+    });
+    if (!layer) return false;
+
+    pushEditorHistory();
+    currentDesign.layers.push(layer);
+    selectedLayerId = layer.id;
+    setEditorTab('stickers');
+    revealEditorSheet();
+    markDesignChanged();
+    showToast(`${layer.label} sticker added`, 'success');
+    return true;
+  }
+
+  function handleStickerGridClick(e) {
+    const button = e.target.closest('[data-sticker-id]');
+    if (!button) return;
+    if (addStickerToPoster(button.dataset.stickerId)) {
+      hideStickerPicker();
+    }
+  }
+
+  function handleStickerGridKeydown(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const button = e.target.closest('[data-sticker-id]');
+    if (!button) return;
+    e.preventDefault();
+    if (addStickerToPoster(button.dataset.stickerId)) {
+      hideStickerPicker();
+    }
+  }
+
   function syncStickerControls() {
     const rail = document.getElementById('stickerRail');
     if (!rail) return;
-    rail.innerHTML = STICKER_PRESETS.map((sticker, index) => quickChip(sticker.label, {
-      'data-sticker-index': String(index),
-      style: `--quick-swatch:${sticker.background}`
-    }, ['swatch'])).join('');
+
+    if (!hasStickerLibrary()) {
+      rail.innerHTML = '<div class="text-secondary text-center" style="padding: 10px;">Sticker library unavailable</div>';
+      return;
+    }
+
+    rail.innerHTML = QUICK_STICKER_IDS
+      .map(id => StickerLibrary.getById(id))
+      .filter(Boolean)
+      .map(sticker => `
+        <button class="sticker-quick-card" type="button" data-sticker-id="${escapeHtml(sticker.id)}">
+          <span class="sticker-preview-box">${stickerPreviewMarkup(sticker)}</span>
+          <span>${escapeHtml(sticker.label)}</span>
+        </button>
+      `).join('');
   }
 
   function syncPhotoToolControls() {
@@ -2273,9 +3378,37 @@ const App = (() => {
     const cropZoomInput = document.getElementById('inputLayerCropZoom');
 
     if (filterRail) {
-      filterRail.innerHTML = PHOTO_FILTERS.map((filter) => quickChip(filter.label, {
-        'data-photo-filter': filter.value
-      }, [filter.value === activeFilter ? 'active' : ''])).join('');
+      // Find the source image of the active photo layer or default to stock photo
+      const imageLayer = target || (currentDesign?.layers || []).find(l => l.type === 'image' && l.src);
+      const src = imageLayer?.src || 'assets/photos/wedding_real.jpg';
+
+      // CSS filter mappings that correspond closely to canvas adjustments
+      const CSS_FILTERS = {
+        original: 'none',
+        vivid: 'contrast(1.2) saturate(1.3) brightness(1.05)',
+        warm: 'sepia(0.2) saturate(1.1) brightness(1.05) hue-rotate(5deg)',
+        cool: 'saturate(0.9) brightness(1.05) hue-rotate(-12deg)',
+        matte: 'contrast(0.85) brightness(1.08) saturate(0.9)',
+        film: 'contrast(1.15) saturate(0.85) sepia(0.18)',
+        festive: 'contrast(1.2) saturate(1.35) sepia(0.15) brightness(1.08)',
+        glow: 'brightness(1.18) contrast(1.08) saturate(1.12)',
+        mono: 'grayscale(1) contrast(1.25) brightness(1.05)',
+        food: 'saturate(1.3) sepia(0.1) contrast(1.15)',
+        beauty: 'brightness(1.12) contrast(0.95) saturate(1.05)',
+        real_estate: 'brightness(1.12) contrast(1.12) saturate(1.15)',
+        fitness: 'contrast(1.28) saturate(1.08)'
+      };
+
+      filterRail.innerHTML = PHOTO_FILTERS.map((filter) => {
+        const isActive = filter.value === activeFilter;
+        const cssFilter = CSS_FILTERS[filter.value] || 'none';
+        return `
+          <button type="button" class="filter-card ${isActive ? 'active' : ''}" data-photo-filter="${escapeHtml(filter.value)}">
+            <div class="filter-card-preview" style="background-image: url('${escapeHtml(src)}'); filter: ${cssFilter};"></div>
+            <span class="filter-card-label">${escapeHtml(filter.label)}</span>
+          </button>
+        `;
+      }).join('');
     }
 
     if (adjustStack) {
@@ -2326,16 +3459,31 @@ const App = (() => {
     const fillButton = document.getElementById('btnFillSlot');
     const deleteButton = document.getElementById('btnDeleteLayer');
 
+    const duplicateButton = document.getElementById('btnDuplicateLayer');
+    const fontSizeControl = document.getElementById('layerFontSizeControl');
+    const opacityControls = document.querySelectorAll('[data-layer-opacity-control]');
+    const fontSizeInput = document.getElementById('inputLayerFontSize');
+    const opacityInputs = document.querySelectorAll('[data-layer-opacity-input]');
+    const moveUpButton = document.getElementById('btnMoveLayerUp');
+    const moveDownButton = document.getElementById('btnMoveLayerDown');
+
     if (!layer) {
       if (controls) controls.hidden = false;
       if (textControl) textControl.style.display = 'none';
       if (imageControl) imageControl.style.display = 'none';
       if (colorControl) colorControl.style.display = 'none';
+      if (fontSizeControl) fontSizeControl.style.display = 'none';
+      opacityControls.forEach(control => { control.style.display = 'none'; });
       if (textInput) textInput.disabled = true;
       if (imageInput) imageInput.disabled = true;
       if (fillButton) fillButton.disabled = true;
       if (deleteButton) deleteButton.disabled = true;
+      if (duplicateButton) duplicateButton.disabled = true;
+      opacityInputs.forEach(input => { input.disabled = true; });
+      if (moveUpButton) moveUpButton.disabled = true;
+      if (moveDownButton) moveDownButton.disabled = true;
       syncTextToolControls();
+      syncAITextControls();
       syncStickerControls();
       syncPhotoToolControls();
       return;
@@ -2343,12 +3491,15 @@ const App = (() => {
 
     const isText = layer.type === 'text';
     const isImage = layer.type === 'image';
+    const isSticker = layer.type === 'sticker';
     if (isImage) ensureImageDefaults(layer);
 
     if (controls) controls.hidden = false;
     if (textControl) textControl.style.display = isText ? 'block' : 'none';
     if (imageControl) imageControl.style.display = isImage ? 'block' : 'none';
     if (colorControl) colorControl.style.display = isText ? 'flex' : 'none';
+    if (fontSizeControl) fontSizeControl.style.display = isText ? 'flex' : 'none';
+    opacityControls.forEach(control => { control.style.display = 'flex'; });
     setControlDisplay('layerSpaceControl', isImage);
     setControlDisplay('layerCropZoomControl', isImage);
 
@@ -2357,17 +3508,31 @@ const App = (() => {
     if (colorInput) colorInput.disabled = !isText;
     if (fillButton) fillButton.disabled = !isImage;
     if (deleteButton) deleteButton.disabled = !canDeleteLayer(layer);
+    if (duplicateButton) duplicateButton.disabled = false;
+    opacityInputs.forEach(input => { input.disabled = false; });
+
+    const layers = currentDesign?.layers || [];
+    const index = layers.findIndex(l => l.id === layer.id);
+    if (moveUpButton) moveUpButton.disabled = index < 0 || index === layers.length - 1;
+    if (moveDownButton) moveDownButton.disabled = index <= 0;
 
     if (isText) {
       if (textInput) textInput.value = layerDisplayText(layer);
       if (colorInput) colorInput.value = colorToHex(layer.color);
-    } else if (isImage) {
+      if (fontSizeInput) fontSizeInput.value = layer.fontSize || 34;
+    } else if (isImage || isSticker) {
       if (textInput) textInput.value = '';
     }
 
+    opacityInputs.forEach((input) => {
+      input.value = Math.round((layer.opacity !== undefined ? layer.opacity : 1) * 100);
+    });
+
     syncTextToolControls();
+    syncAITextControls();
     syncStickerControls();
     syncPhotoToolControls();
+    if (isText && layer.color) syncColorSwatches(layer.color);
   }
 
   function syncAnimationControls() {
@@ -2396,6 +3561,11 @@ const App = (() => {
     if (!button) return;
     pushEditorHistory();
     applyBrandPreset(button.dataset.brandPreset);
+  }
+
+  function handleBrandPresetChange(e) {
+    pushEditorHistory();
+    applyBrandPreset(e.target.value);
   }
 
   function handleBrandInput(e) {
@@ -2493,42 +3663,42 @@ const App = (() => {
     markDesignChanged();
   }
 
-  function handleStickerClick(e) {
-    const button = e.target.closest('[data-sticker-index]');
-    if (!button || !currentDesign) return;
-
-    const preset = STICKER_PRESETS[Number(button.dataset.stickerIndex)];
-    if (!preset) return;
+  function handleColorSwatchClick(e) {
+    const swatch = e.target.closest('.color-swatch[data-color]');
+    const layer = getSelectedLayer();
+    if (!swatch || !layer || layer.type !== 'text') return;
 
     pushEditorHistory();
-    const layer = {
-      id: newLayerId('sticker'),
-      label: preset.label,
-      type: 'text',
-      text: preset.text,
-      stickerType: preset.label.toLowerCase().replace(/\s+/g, '_'),
-      x: 0.5,
-      y: 0.5,
-      maxWidth: 0.74,
-      fontSize: 34,
-      weight: '900',
-      fontFamily: '"Outfit", "Arial", sans-serif',
-      color: preset.color,
-      align: 'center',
-      baseline: 'middle',
-      textBackground: preset.background,
-      textPadding: 0.018,
-      shadowBlur: 10,
-      shadowColor: 'rgba(0,0,0,0.38)',
-      editable: true,
-      userAdded: true
-    };
+    layer.color = swatch.dataset.color;
 
-    currentDesign.layers.push(layer);
-    selectedLayerId = layer.id;
-    setEditorTab('stickers');
-    revealEditorSheet();
+    // Update the native color input to match
+    const nativeInput = document.getElementById('inputLayerColor');
+    if (nativeInput && swatch.dataset.color.startsWith('#')) {
+      nativeInput.value = swatch.dataset.color;
+    }
+
     markDesignChanged();
+    syncColorSwatches(layer.color);
+  }
+
+  function syncColorSwatches(activeColor) {
+    const grid = document.getElementById('colorPickerGrid');
+    if (!grid) return;
+
+    const normalize = (c) => (c || '').toLowerCase().trim();
+    const active = normalize(activeColor);
+
+    grid.querySelectorAll('.color-swatch[data-color]').forEach(swatch => {
+      const isActive = normalize(swatch.dataset.color) === active;
+      swatch.classList.toggle('active', isActive);
+      swatch.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+  }
+
+  function handleStickerClick(e) {
+    const button = e.target.closest('[data-sticker-id]');
+    if (!button) return;
+    addStickerToPoster(button.dataset.stickerId);
   }
 
   function handlePhotoFilterClick(e) {
@@ -2660,9 +3830,13 @@ const App = (() => {
 
   function moveLayerToPoint(layer, x, y) {
     if (!layer) return;
-    if (layer.type === 'image' || layer.type === 'shape') {
-      layer.x = clampUnit(x, 0, Math.max(0, 1 - (layer.width || 0.12)));
-      layer.y = clampUnit(y, 0, Math.max(0, 1 - (layer.height || layer.width || 0.12)));
+    if (layer.type === 'image' || layer.type === 'shape' || layer.type === 'sticker') {
+      const profile = ProfileManager.getProfile() || {};
+      const bounds = CanvasEngine.getLayerBounds?.(layer, profile);
+      const maxX = Math.max(0, 1 - (bounds?.width || layer.width || 0.12));
+      const maxY = Math.max(0, 1 - (bounds?.height || layer.height || layer.width || 0.12));
+      layer.x = clampUnit(x, 0, maxX);
+      layer.y = clampUnit(y, 0, maxY);
       return;
     }
 
@@ -2767,9 +3941,38 @@ const App = (() => {
     };
   }
 
+  function startViewportGesture() {
+    if (!canvasDragState?.pointers?.size) return;
+    const points = activePointerList();
+    const base = {
+      mode: 'viewport',
+      layerId: null,
+      pointers: canvasDragState.pointers,
+      moved: canvasDragState.moved || false,
+      startZoom: canvasZoom
+    };
+
+    if (points.length >= 2) {
+      const first = points[0];
+      const second = points[1];
+      canvasDragState = {
+        ...base,
+        startDistance: Math.max(0.001, distanceBetween(first, second)),
+        startCenter: centerBetween(first, second)
+      };
+      return;
+    }
+
+    canvasDragState = {
+      ...base,
+      startX: points[0].x,
+      startY: points[0].y
+    };
+  }
+
   function scaleLayerFromGesture(layer, snapshot, scale) {
     const nextScale = clampUnit(scale, 0.18, 5);
-    if (layer.type === 'image' || layer.type === 'shape') {
+    if (layer.type === 'image' || layer.type === 'shape' || layer.type === 'sticker') {
       const ratio = (snapshot.height || snapshot.width || 0.12) / (snapshot.width || 0.12);
       const nextWidth = clampUnit(snapshot.width * nextScale, 0.04, 0.92);
       const nextHeight = clampUnit(nextWidth * ratio, 0.04, 0.92);
@@ -2792,8 +3995,23 @@ const App = (() => {
 
   function applyCanvasGesture() {
     if (!canvasDragState) return false;
-    const layer = getLayerById(canvasDragState.layerId);
+
     const points = activePointerList();
+    if (canvasDragState.mode === 'viewport') {
+      if (points.length >= 2) {
+        if (!canvasDragState.startDistance) {
+          startViewportGesture();
+          return false;
+        }
+        const scale = distanceBetween(points[0], points[1]) / canvasDragState.startDistance;
+        canvasZoom = clampUnit(canvasDragState.startZoom * scale, 1, 3);
+        applyCanvasZoom(false);
+        canvasDragState.moved = true;
+      }
+      return false;
+    }
+
+    const layer = getLayerById(canvasDragState.layerId);
     if (!layer || !points.length) return false;
 
     if (points.length >= 2 && canvasDragState.mode !== 'transform' && canvasDragState.mode !== 'crop') {
@@ -2820,7 +4038,7 @@ const App = (() => {
       layer.x = snapshot.x + deltaX;
       layer.y = snapshot.y + deltaY;
       scaleLayerFromGesture(layer, snapshot, scale);
-      if (layer.type === 'image' || layer.type === 'shape') {
+      if (layer.type === 'image' || layer.type === 'shape' || layer.type === 'sticker') {
         layer.x -= ((layer.width || snapshot.width) - snapshot.width) / 2;
         layer.y -= ((layer.height || snapshot.height) - snapshot.height) / 2;
       }
@@ -2857,11 +4075,81 @@ const App = (() => {
       const point = points[0];
       const snapshot = canvasDragState.snapshot;
       captureGestureHistory();
-      moveLayerToPoint(
-        layer,
-        snapshot.x + (point.x - canvasDragState.startX),
-        snapshot.y + (point.y - canvasDragState.startY)
-      );
+
+      let nextX = snapshot.x + (point.x - canvasDragState.startX);
+      let nextY = snapshot.y + (point.y - canvasDragState.startY);
+
+      const guidelines = { vLines: [], hLines: [] };
+      const snapThreshold = 0.015; // 1.5% threshold
+
+      // Temporarily position layer to measure bounds
+      layer.x = nextX;
+      layer.y = nextY;
+
+      const profile = ProfileManager.getProfile() || {};
+      const bounds = CanvasEngine.getLayerBounds(layer, profile);
+
+      if (bounds) {
+        const centerX = bounds.x + bounds.width / 2;
+        const centerY = bounds.y + bounds.height / 2;
+
+        // 1. Canvas Center Snapping
+        if (Math.abs(centerX - 0.5) < snapThreshold) {
+          nextX += 0.5 - centerX;
+          guidelines.vLines.push(0.5);
+        }
+        if (Math.abs(centerY - 0.5) < snapThreshold) {
+          nextY += 0.5 - centerY;
+          guidelines.hLines.push(0.5);
+        }
+
+        // 2. Align to other layers
+        const otherLayers = (currentDesign.layers || []).filter(l => l.id !== layer.id && !l.hidden);
+        for (const other of otherLayers) {
+          const oBounds = CanvasEngine.getLayerBounds(other, profile);
+          if (!oBounds) continue;
+
+          const oCenterX = oBounds.x + oBounds.width / 2;
+          const oCenterY = oBounds.y + oBounds.height / 2;
+
+          // Center-to-center horizontal
+          if (Math.abs(centerX - oCenterX) < snapThreshold) {
+            nextX += oCenterX - centerX;
+            guidelines.vLines.push(oCenterX);
+          }
+          // Center-to-center vertical
+          if (Math.abs(centerY - oCenterY) < snapThreshold) {
+            nextY += oCenterY - centerY;
+            guidelines.hLines.push(oCenterY);
+          }
+
+          // Left edges
+          if (Math.abs(bounds.x - oBounds.x) < snapThreshold) {
+            nextX += oBounds.x - bounds.x;
+            guidelines.vLines.push(oBounds.x);
+          }
+          // Right edges
+          if (Math.abs((bounds.x + bounds.width) - (oBounds.x + oBounds.width)) < snapThreshold) {
+            nextX += (oBounds.x + oBounds.width) - (bounds.x + bounds.width);
+            guidelines.vLines.push(oBounds.x + oBounds.width);
+          }
+        }
+      }
+
+      moveLayerToPoint(layer, nextX, nextY);
+
+      // Update guidelines on design to render them
+      if (guidelines.vLines.length > 0 || guidelines.hLines.length > 0) {
+        currentDesign.guidelines = guidelines;
+        if (!canvasDragState.snapped) {
+          triggerLightHaptic(12);
+          canvasDragState.snapped = true;
+        }
+      } else {
+        delete currentDesign.guidelines;
+        canvasDragState.snapped = false;
+      }
+
       canvasDragState.moved = true;
       return true;
     }
@@ -2869,16 +4157,99 @@ const App = (() => {
     return false;
   }
 
+  function handleCanvasDoubleTap(layer) {
+    setEditorTab('text');
+    revealEditorSheet();
+    setTimeout(() => {
+      const input = document.getElementById('inputLayerText');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 150);
+  }
+
+  function updateCanvasZoom(zoomDelta) {
+    canvasZoom = Math.max(1, Math.min(3, canvasZoom + zoomDelta));
+    applyCanvasZoom();
+  }
+
+  function resetCanvasZoom() {
+    canvasZoom = 1;
+    applyCanvasZoom();
+  }
+
+  function applyCanvasZoom(animate = true) {
+    const canvas = document.getElementById('posterCanvas');
+    if (!canvas) return;
+
+    canvas.style.transform = `scale(${canvasZoom})`;
+    canvas.style.transformOrigin = 'center center';
+    canvas.style.transition = animate ? 'transform 0.2s cubic-bezier(0.25, 1, 0.5, 1)' : 'none';
+
+    const btnReset = document.getElementById('btnZoomReset');
+    if (btnReset) btnReset.textContent = `${Math.round(canvasZoom * 100)}%`;
+
+    syncCanvasSelectionOverlay();
+  }
+
+  let showCanvasGrid = false;
+
+  function handleToggleGrid() {
+    showCanvasGrid = !showCanvasGrid;
+    const btn = document.getElementById('btnToggleGrid');
+    if (btn) {
+      btn.classList.toggle('active', showCanvasGrid);
+      btn.style.background = showCanvasGrid ? 'rgba(255, 107, 44, 0.25)' : '';
+      btn.style.borderColor = showCanvasGrid ? 'var(--saffron)' : '';
+    }
+    if (currentDesign) {
+      currentDesign.showGrid = showCanvasGrid;
+    }
+    renderEditorPoster();
+  }
+
   function handleCanvasPointerDown(e) {
     if (currentScreen !== 'editor' || !currentDesign) return;
     hideDragDeleteZone();
     const point = getCanvasPointerPoint(e);
-    const layer = canvasDragState?.pointers?.size
-      ? getLayerById(canvasDragState.layerId) || getSelectedLayer()
-      : findEditableLayerAtPoint(point) || getSelectedLayer();
-    if (!layer) {
-      syncCanvasSelectionOverlay();
+
+    if (!point) return;
+
+    if (canvasDragState?.mode === 'viewport') {
+      canvasDragState.pointers.set(e.pointerId, { id: e.pointerId, x: point.x, y: point.y });
+      startViewportGesture();
+      e.preventDefault();
       return;
+    }
+
+    const hitLayer = findEditableLayerAtPoint(point);
+    const layer = canvasDragState?.pointers?.size
+      ? getLayerById(canvasDragState.layerId)
+      : hitLayer;
+
+    if (!layer) {
+      const pointers = canvasDragState?.pointers || new Map();
+      pointers.set(e.pointerId, { id: e.pointerId, x: point.x, y: point.y });
+      canvasDragState = {
+        mode: 'viewport',
+        layerId: null,
+        pointers,
+        moved: false,
+        startZoom: canvasZoom
+      };
+      startViewportGesture();
+      syncCanvasSelectionOverlay();
+      e.preventDefault();
+      return;
+    }
+
+    const now = Date.now();
+    const isDoubleTap = now - lastCanvasTapAt < 300;
+    lastCanvasTapAt = now;
+
+    if (isDoubleTap && layer.type === 'text') {
+      handleCanvasDoubleTap(layer);
     }
 
     selectedLayerId = layer.id;
@@ -2918,6 +4289,22 @@ const App = (() => {
 
   function handleCanvasPointerUp(e) {
     if (!canvasDragState || !canvasDragState.pointers?.has(e.pointerId)) return;
+
+    if (canvasDragState.mode === 'viewport') {
+      const moved = canvasDragState.moved;
+      canvasDragState.pointers.delete(e.pointerId);
+      if (canvasDragState.pointers.size) {
+        startViewportGesture();
+      } else {
+        canvasDragState = null;
+      }
+      if (moved) {
+        syncCanvasSelectionOverlay();
+        e.preventDefault();
+      }
+      return;
+    }
+
     const moved = canvasDragState.moved;
     const layer = getLayerById(canvasDragState.layerId);
     const shouldDelete = moved && canDragDeleteLayer(layer) && (dragDeleteActive || isPointerOverDeleteZone(e));
@@ -2927,6 +4314,9 @@ const App = (() => {
       if (layer) startCanvasGesture(layer);
     } else {
       canvasDragState = null;
+      if (currentDesign) {
+        delete currentDesign.guidelines;
+      }
     }
 
     hideDragDeleteZone();
@@ -3108,6 +4498,14 @@ const App = (() => {
       layer.color = value;
     }
 
+    if (e.target.id === 'inputLayerFontSize' && layer.type === 'text') {
+      layer.fontSize = Number(value);
+    }
+
+    if (e.target.matches('[data-layer-opacity-input]')) {
+      layer.opacity = Number(value) / 100;
+    }
+
     markDesignChanged();
   }
 
@@ -3156,6 +4554,15 @@ const App = (() => {
   async function handleSaveDesign() {
     if (!currentTemplateId || !currentDesign) return;
 
+    // Save active state of the current panel in edit context before saving
+    if (currentDesign.isFoldable && currentDesign.panels) {
+      const activePanel = currentDesign.panels.find(p => p.id === currentDesign.activePanelId);
+      if (activePanel) {
+        activePanel.layers = currentDesign.layers;
+        activePanel.canvasGen = currentDesign.canvasGen;
+      }
+    }
+
     const template = TemplateRegistry.getById(currentTemplateId);
     const existingRecord = currentSavedDesignId ? getSavedDesignById(currentSavedDesignId) : null;
     const now = Date.now();
@@ -3184,12 +4591,15 @@ const App = (() => {
 
     currentSavedDesignId = record.id;
     currentDesign.id = record.id;
+    hasUnsavedChanges = false;
     renderCategoryPills();
     showToast('Saved to My Designs', 'success');
   }
 
-  async function openEditor(templateId, savedId = null) {
+  async function openEditor(templateId, savedId = null, options = {}) {
     navigateTo('editor');
+    hasUnsavedChanges = false;
+    resetCanvasZoom();
 
     const template = TemplateRegistry.getById(templateId);
     const profile = ProfileManager.getProfile();
@@ -3202,7 +4612,22 @@ const App = (() => {
     const savedRecord = savedId ? getSavedDesignById(savedId) : null;
     currentDesign = savedRecord?.design
       ? CanvasEngine.cloneDesign(savedRecord.design)
-      : CanvasEngine.createDefaultDesign(templateId, profile);
+      : CanvasEngine.createDefaultDesign(templateId, profile, {
+        aspectRatio: options.aspectRatio || pendingCustomAspectRatio || '1:1'
+      });
+
+    if (currentDesign.isFoldable && currentDesign.panels) {
+      const activePanel = currentDesign.panels.find(p => p.id === currentDesign.activePanelId) || currentDesign.panels[0];
+      currentDesign.activePanelId = activePanel.id;
+      currentDesign.layers = activePanel.layers;
+      currentDesign.canvasGen = activePanel.canvasGen;
+    }
+
+    currentDesign.aspectRatio = normalizeAspectRatio(currentDesign.aspectRatio || options.aspectRatio || '1:1');
+    pendingCustomAspectRatio = null;
+
+    setEditorCanvasAspect(currentDesign.aspectRatio);
+
     (currentDesign.layers || []).forEach(ensureImageDefaults);
     ensureDesignAnimation();
     ensureBrandState(profile);
@@ -3217,8 +4642,25 @@ const App = (() => {
     DownloadManager.setActiveDesign(currentDesign);
     resetEditorHistory();
 
+    // --- Foldable Cards initialization ---
+    const isFoldable = Boolean(currentDesign?.isFoldable);
+    const foldableControls = document.getElementById('foldableEditorControls');
+    if (foldableControls) {
+      if (isFoldable) {
+        foldableControls.style.display = 'flex';
+        renderFoldablePanelTabs();
+      } else {
+        foldableControls.style.display = 'none';
+      }
+    }
+
     document.getElementById('editorTemplateName').textContent = visibleTemplateTitle(template, currentDesign.title || template.name);
-    document.getElementById('editorTemplateCategory').textContent = (template.categoryLabel || template.category).replace('_', ' ').toUpperCase();
+    
+    // Customize category description for foldable cards
+    const categoryLabel = isFoldable 
+      ? `FOLDABLE (${currentDesign.foldType.toUpperCase()})` 
+      : (template.categoryLabel || template.category).replace('_', ' ').toUpperCase();
+    document.getElementById('editorTemplateCategory').textContent = categoryLabel;
 
     const badge = document.getElementById('editorBadge');
     if (template.isVideoInvite) {
@@ -3248,7 +4690,69 @@ const App = (() => {
     syncBrandControls();
     syncAnimationControls();
     syncEditorTabs();
+    syncExportControls();
+    renderAITextSuggestions([]);
+    const batchStatus = document.getElementById('batchExportStatus');
+    if (batchStatus) batchStatus.textContent = '';
     await renderEditorPoster();
+  }
+
+  function clampExportQuality(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0.92;
+    return Math.max(0.5, Math.min(1, number));
+  }
+
+  function getExportOptions() {
+    const format = document.getElementById('selectExportFormat')?.value || exportOptions.format || 'png';
+    const sizePreset = document.getElementById('selectExportSize')?.value || exportOptions.sizePreset || 'original';
+    const qualityValue = Number(document.getElementById('inputExportQuality')?.value || exportOptions.quality * 100);
+
+    exportOptions = {
+      format: EXPORT_FORMAT_LABELS[format] ? format : 'png',
+      quality: clampExportQuality(qualityValue / 100),
+      sizePreset: EXPORT_SIZE_LABELS[sizePreset] ? sizePreset : 'original'
+    };
+
+    return { ...exportOptions };
+  }
+
+  function syncExportControls() {
+    const formatSelect = document.getElementById('selectExportFormat');
+    const sizeSelect = document.getElementById('selectExportSize');
+    const qualityInput = document.getElementById('inputExportQuality');
+    const qualityValue = document.getElementById('exportQualityValue');
+    const qualityControl = document.getElementById('exportQualityControl');
+    const summary = document.getElementById('exportSummary');
+
+    if (formatSelect && formatSelect.value !== exportOptions.format) {
+      formatSelect.value = exportOptions.format;
+    }
+    if (sizeSelect && sizeSelect.value !== exportOptions.sizePreset) {
+      sizeSelect.value = exportOptions.sizePreset;
+    }
+    if (qualityInput) {
+      qualityInput.value = Math.round(exportOptions.quality * 100);
+      qualityInput.disabled = exportOptions.format === 'png';
+    }
+    if (qualityValue) {
+      qualityValue.value = `${Math.round(exportOptions.quality * 100)}%`;
+      qualityValue.textContent = `${Math.round(exportOptions.quality * 100)}%`;
+    }
+    if (qualityControl) {
+      qualityControl.classList.toggle('is-disabled', exportOptions.format === 'png');
+    }
+    if (summary) {
+      const qualityLabel = exportOptions.format === 'png'
+        ? ''
+        : ` / ${Math.round(exportOptions.quality * 100)}%`;
+      summary.textContent = `${EXPORT_FORMAT_LABELS[exportOptions.format]} / ${EXPORT_SIZE_LABELS[exportOptions.sizePreset]}${qualityLabel}`;
+    }
+  }
+
+  function handleExportOptionInput() {
+    getExportOptions();
+    syncExportControls();
   }
 
   // =======================================
@@ -3259,17 +4763,19 @@ const App = (() => {
     if (!currentTemplateId) return;
 
     const profile = ProfileManager.getProfile();
-    showToast('Downloading HD poster...', 'info', 2000);
+    const options = getExportOptions();
+    showToast(`Downloading ${EXPORT_FORMAT_LABELS[options.format]} poster...`, 'info', 2000);
     DownloadManager.setActiveDesign(currentDesign);
 
     const success = await DownloadManager.downloadPoster(
       currentTemplateId,
       profile.shopName,
-      false // no watermark
+      false,
+      options
     );
 
     if (success) {
-      showToast('HD poster downloaded', 'success');
+      showToast('Poster downloaded', 'success');
       DownloadManager.showConfetti();
     } else {
       showToast('Download failed. Please try again.', 'error');
@@ -3281,7 +4787,48 @@ const App = (() => {
 
     showToast('Preparing to share...', 'info', 2000);
     DownloadManager.setActiveDesign(currentDesign);
-    await DownloadManager.shareToWhatsApp(currentTemplateId);
+    await DownloadManager.shareToWhatsApp(currentTemplateId, getExportOptions());
+  }
+
+  async function handleBatchExportDesigns() {
+    const records = getSavedDesigns();
+    const status = document.getElementById('batchExportStatus');
+    const button = document.getElementById('btnBatchExportDesigns');
+
+    if (!records.length) {
+      showToast('No saved designs to export', 'info');
+      return;
+    }
+
+    const options = getExportOptions();
+    if (status) status.textContent = `Preparing ${records.length} saved design${records.length === 1 ? '' : 's'}...`;
+    if (button) button.disabled = true;
+    showToast('Preparing batch export...', 'info', 2500);
+
+    try {
+      const result = await DownloadManager.downloadSavedDesignsBatch(records, options, {
+        onProgress: ({ index, total, title }) => {
+          if (status) status.textContent = `Exporting ${index}/${total}: ${title}`;
+        }
+      });
+
+      if (result?.success) {
+        if (status) status.textContent = `Batch ready: ${result.count} designs`;
+        showToast('Saved designs exported as ZIP', 'success');
+        DownloadManager.showConfetti();
+      } else {
+        if (status) status.textContent = '';
+        showToast(result?.reason === 'empty' ? 'No saved designs to export' : 'Batch export failed', 'error');
+      }
+    } catch (e) {
+      console.error('Batch export failed:', e);
+      if (status) status.textContent = '';
+      showToast('Batch export failed. Please try again.', 'error');
+    } finally {
+      if (button) button.disabled = false;
+      DownloadManager.setActiveDesign(currentDesign);
+      await renderEditorPoster();
+    }
   }
 
   async function handleVideoInvite() {

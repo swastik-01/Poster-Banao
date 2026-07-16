@@ -1,4 +1,4 @@
-const CACHE_NAME = 'posterbanao-v1';
+const CACHE_NAME = 'posterbanao-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const STATIC_ASSETS = [
   './js/utils.js',
   './js/profile.js',
   './js/templates.js',
+  './js/ai-text.js',
+  './js/sticker-library.js',
   './js/canvas-engine.js',
   './js/native-bridge.js',
   './js/download.js',
@@ -57,6 +59,24 @@ self.addEventListener('fetch', (event) => {
 
   // Bypass service worker for external API calls or hot reloads
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  if (event.request.mode === 'navigate' || event.request.headers.get('accept')?.includes('text/html')) {
+    event.respondWith(
+      fetch(event.request).then((networkResponse) => {
+        if (!networkResponse || networkResponse.status !== 200) {
+          return networkResponse;
+        }
+
+        const responseToCache = networkResponse.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put('./index.html', responseToCache);
+        });
+
+        return networkResponse;
+      }).catch(() => caches.match('./index.html').then((cachedResponse) => cachedResponse || caches.match('./')))
+    );
     return;
   }
 
